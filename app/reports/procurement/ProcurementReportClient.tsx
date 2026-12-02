@@ -11,41 +11,46 @@ import { cmpText } from "@/lib/listTools";
 
 import PrintLandscape from "@/components/PrintLandscape";
 
-// A GRR that received a PO line — id (to open it), display number, gate pass.
-export interface GrrRef { id: number; label: string; gatePass: string; invNo: string; dcNo: string; qc: InspectionResult }
+// A GRR that received a PO line — id (to open it), display number, date, gate pass, invoice.
+export interface GrrRef { id: number; label: string; date: string; gatePass: string; invNo: string; dcNo: string; qc: InspectionResult; invoicePending: boolean }
 
-// One traced line: a PO item, with its demand, PO, GRR(s) and received status.
+// One traced line: a PO item with its demand, PO, GRR(s) and received status; or a demand item no PO was
+// made against ("nopo"); or an item of a GRR made without a PO.
 export interface MasterRow {
   description: string;
   supplier: string;
   demandNo: string;         // "" when the PO was standalone
   demandId: number | null;  // to open the demand (null when typed by hand)
-  poNo: string;             // with "u" suffix for unregistered
-  poId: number;             // to open the PO
+  demandDate: string;       // "" when not known
+  poNo: string;             // with "u" suffix for unregistered; "" when no PO
+  poId: number | null;      // to open the PO
+  poDate: string;
   grns: GrrRef[];           // the GRR(s) that received this line
-  status: "received" | "partial" | "none";
-  date: string;             // PO date (for sorting / range)
+  status: "received" | "partial" | "none" | "nopo";
+  date: string;             // the row's date for sorting: the PO's, else the demand's or GRR's
 }
 
 const STATUS_META = {
   received: { label: "Received", fg: "#15803D", bg: "#dcf5dc" },
   partial: { label: "Partially received", fg: "#B45309", bg: "#fef3c7" },
   none: { label: "Not received", fg: "#B91C1C", bg: "#fde8e8" },
+  nopo: { label: "No PO yet", fg: "#6D28D9", bg: "#ede9fe" },
 } as const;
 
-type Filter = "all" | "received" | "partial" | "none";
+type Filter = "all" | "nopo" | "none" | "partial" | "received" | "invoice";
+const invoicePending = (r: MasterRow) => r.grns.some(g => g.invoicePending);
 
 // "default" keeps the order the page sends (newest PO first, then PO number, then line order).
 type RowSort = "default" | "oldest" | "item" | "supplier" | "po" | "status";
 const SORT_OPTIONS: SortOption<RowSort>[] = [
-  { value: "default", label: "Newest PO first" },
-  { value: "oldest", label: "Oldest PO first" },
+  { value: "default", label: "Newest first" },
+  { value: "oldest", label: "Oldest first" },
   { value: "item", label: "Description" },
   { value: "supplier", label: "Supplier" },
   { value: "po", label: "PO #" },
   { value: "status", label: "Received status" },
 ];
-const STATUS_ORDER = { none: 0, partial: 1, received: 2 } as const;
+const STATUS_ORDER = { nopo: 0, none: 1, partial: 2, received: 3 } as const;
 const SORTS: Record<RowSort, (a: MasterRow, b: MasterRow) => number> = {
   default: () => 0,
   oldest: (a, b) => (a.date || "").localeCompare(b.date || ""),
@@ -63,9 +68,11 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
 
   const counts = useMemo(() => ({
     all: rows.length,
-    received: rows.filter(r => r.status === "received").length,
-    partial: rows.filter(r => r.status === "partial").length,
+    nopo: rows.filter(r => r.status === "nopo").length,
     none: rows.filter(r => r.status === "none").length,
+    partial: rows.filter(r => r.status === "partial").length,
+    received: rows.filter(r => r.status === "received").length,
+    invoice: rows.filter(invoicePending).length,
   }), [rows]);
 
   const suppliers = useMemo(
@@ -74,11 +81,11 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
   );
 
   const shown = useMemo(() => rows.filter(r => {
-    if (filter !== "all" && r.status !== filter) return false;
+    if (filter === "invoice" ? !invoicePending(r) : filter !== "all" && r.status !== filter) return false;
     if (supplierFilter && r.supplier !== supplierFilter) return false;
     const s = q.trim().toLowerCase();
     if (!s) return true;
-    const grrHay = r.grns.map(g => `${g.label} ${g.gatePass} ${g.invNo} ${g.dcNo} ${qcText(g.qc)}`).join(" ");
+    const grrHay = r.grns.map(g => `${g.label} ${g.gatePass} ${g.invNo} ${g.dcNo} ${qcText(g.qc)}${g.invoicePending ? " invoice pending" : ""}`).join(" ");
     return `${r.description} ${r.supplier} ${r.demandNo} ${r.poNo} ${grrHay}`.toLowerCase().includes(s);
   }).sort(SORTS[sort]), [rows, filter, supplierFilter, q, sort]);
 
@@ -95,17 +102,18 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
         sheetName: "Master Report",
         title: "PROCUREMENT MASTER REPORT",
         letterhead: { ...meta, company, logoUrl: "/logo-urdu.png" },
-        headers: ["Description", "Supplier", "Date", "Demand No", "PO No", "GRR No", "Gate Pass No", "Invoice No", "DC No", "QC", "Received"],
+        headers: ["Description", "Supplier", "Demand No", "Demand Date", "PO No", "PO Date", "GRR No", "GRR Date", "Gate Pass No", "Invoice No", "DC No", "QC", "Status"],
         rows: shown.map(r => [
-          r.description, r.supplier, fmtDate(r.date), r.demandNo, r.poNo,
+          r.description, r.supplier, r.demandNo, r.demandDate ? fmtDate(r.demandDate) : "", r.poNo || (r.status === "nopo" ? "No PO" : ""), r.poDate ? fmtDate(r.poDate) : "",
           r.grns.map(g => g.label).join(", "),
+          r.grns.map(g => fmtDate(g.date)).join(", "),
           r.grns.map(g => g.gatePass).filter(Boolean).join(", "),
-          r.grns.map(g => g.invNo).filter(Boolean).join(", "),
+          r.grns.map(g => g.invoicePending ? `${g.label}: pending` : g.invNo).join(", "),
           r.grns.map(g => g.dcNo).filter(Boolean).join(", "),
           r.grns.map(g => qcText(g.qc)).join(", "),
           STATUS_META[r.status].label,
         ]),
-        colWidths: [34, 26, 12, 11, 10, 14, 16, 16, 18],
+        colWidths: [34, 26, 11, 12, 10, 12, 14, 12, 16, 16, 18, 10, 16],
         freezeCols: 1,
       }],
     });
@@ -115,9 +123,11 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
 
   const FILTERS: { key: Filter; label: string }[] = [
     { key: "all", label: "All" },
-    { key: "received", label: "Received" },
-    { key: "partial", label: "Partially received" },
+    { key: "nopo", label: "No PO yet" },
     { key: "none", label: "Not received" },
+    { key: "partial", label: "Partially received" },
+    { key: "received", label: "Received" },
+    { key: "invoice", label: "Invoice pending" },
   ];
 
   return (
@@ -171,43 +181,56 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
         <table>
           <thead>
             <tr>
-              <th>Description</th><th>Supplier</th><th>Date</th>
-              <th>Demand #</th><th>PO #</th><th>GRR #</th><th>Gate Pass No</th><th>Invoice No</th><th>DC No</th><th>QC</th><th>Received</th>
+              <th>Description</th><th>Supplier</th>
+              <th>Demand #</th><th>PO #</th><th>GRR #</th><th>Gate Pass No</th><th>Invoice No</th><th>DC No</th><th>QC</th><th>Status</th>
             </tr>
           </thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)", fontSize: 13 }}>
-                {q.trim() || filter !== "all" ? "No items match this filter." : "No purchase orders in this range."}
+              <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--text3)", fontSize: 13 }}>
+                {q.trim() || filter !== "all" || supplierFilter ? "No items match this filter." : "No demands, POs or GRRs in this range."}
               </td></tr>
             ) : shown.map((r, i) => {
               const st = STATUS_META[r.status];
               const gatePasses = r.grns.map(g => g.gatePass).filter(Boolean);
-              const invNos = r.grns.map(g => g.invNo).filter(Boolean);
+
               const dcNos = r.grns.map(g => g.dcNo).filter(Boolean);
               return (
                 <tr key={i}>
                   <td style={{ fontWeight: 600, maxWidth: 320 }}>{r.description || "—"}</td>
                   <td>{r.supplier || "—"}</td>
-                  <td style={{ whiteSpace: "nowrap" }}>{fmtDate(r.date)}</td>
                   <td>
                     {r.demandNo
                       ? (r.demandId != null
                         ? <Link href={`/procurement/demand/${r.demandId}?ref=report`} className="doc-link">#{r.demandNo}</Link>
                         : `#${r.demandNo}`)
                       : "—"}
+                    {r.demandDate && <div className="doc-date">{fmtDate(r.demandDate)}</div>}
                   </td>
-                  <td><Link href={`/procurement/po/${r.poId}?ref=report`} className="doc-link" style={{ fontWeight: 700 }}>#{r.poNo}</Link></td>
                   <td>
-                    {r.grns.length === 0 ? "—" : r.grns.map((g, j) => (
-                      <span key={g.id}>
-                        {j > 0 && ", "}
+                    {r.poId != null
+                      ? <><Link href={`/procurement/po/${r.poId}?ref=report`} className="doc-link" style={{ fontWeight: 700 }}>#{r.poNo}</Link>
+                          {r.poDate && <div className="doc-date">{fmtDate(r.poDate)}</div>}</>
+                      : r.status === "nopo" ? <span style={{ color: "#6D28D9", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>No PO</span> : "—"}
+                  </td>
+                  <td>
+                    {r.grns.length === 0 ? (r.poId != null ? <span style={{ color: "#B91C1C", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>No GRR</span> : "—") : r.grns.map(g => (
+                      <div key={g.id} style={{ whiteSpace: "nowrap" }}>
                         <Link href={`/procurement/grn/${g.id}?ref=report`} className="doc-link">#{g.label}</Link>
-                      </span>
+                        <span className="doc-date" style={{ marginLeft: 6 }}>{fmtDate(g.date)}</span>
+                      </div>
                     ))}
                   </td>
                   <td style={{ color: gatePasses.length ? "var(--text)" : "var(--text3)" }}>{gatePasses.length ? gatePasses.join(", ") : "—"}</td>
-                  <td style={{ color: invNos.length ? "var(--text)" : "var(--text3)" }}>{invNos.length ? invNos.join(", ") : "—"}</td>
+                  <td>
+                    {r.grns.length === 0 ? <span style={{ color: "var(--text3)" }}>—</span> : r.grns.map(g => (
+                      <div key={g.id} style={{ whiteSpace: "nowrap" }}>
+                        {g.invoicePending
+                          ? <span style={{ color: "#B45309", fontWeight: 700, fontSize: 12 }} title={`GRR #${g.label}: the supplier's invoice number isn't in yet`}>Pending</span>
+                          : g.invNo}
+                      </div>
+                    ))}
+                  </td>
                   <td style={{ color: dcNos.length ? "var(--text)" : "var(--text3)" }}>{dcNos.length ? dcNos.join(", ") : "—"}</td>
                   <td>
                     {/* One badge per GRR that received this line. */}
@@ -258,15 +281,17 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
             border: none !important; outline: none !important; box-shadow: none !important;
           }
           .master-table th { letter-spacing: 0; }
-          .master-table th:first-child { width: 17%; }
-          .master-table th:nth-child(4) { width: 8%; }
+          .master-table th:first-child { width: 19%; }
           .master-table th:nth-child(2) { width: 14%; }
-          .master-table th:nth-child(3) { width: 8%; }
-          .master-table th:nth-child(11) { width: 11%; }
+          .master-table th:nth-child(3) { width: 9%; }
+          .master-table th:nth-child(4) { width: 9%; }
+          .master-table th:nth-child(5) { width: 11%; }
+          .master-table th:nth-child(10) { width: 11%; }
           .master-table td span { white-space: normal !important; }
         }
         .doc-link { color: var(--brand); font-weight: 700; text-decoration: none; }
         .doc-link:hover { text-decoration: underline; }
+        .doc-date { font-size: 10.5px; color: var(--text3); white-space: nowrap; }
       `}</style>
     </div>
   );

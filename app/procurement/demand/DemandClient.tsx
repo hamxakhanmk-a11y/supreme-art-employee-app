@@ -14,6 +14,7 @@ interface Demand {
   demandBy: string | null; department: string | null; preparedBy: string | null;
   approvedBy: string | null; sectionIncharge: string | null; items: string;
   status: string; createdByName: string | null;
+  pos?: { id: number; label: string }[];   // the PO(s) made against it
 }
 
 const blankItem = (n: number): DemandItem => ({ srNo: n, material: "", requiredFor: "", quantity: "", remarks: "" });
@@ -55,6 +56,10 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
   const [err, setErr] = useState("");
   const [q, setQ] = usePageState("q", "");
   const [sort, setSort] = usePageState<DemandSort>("sort", "numDesc");
+  // No PO = nothing ordered against the demand yet; PO made = at least one PO raised from it.
+  const [poTab, setPoTab] = usePageState<"all" | "nopo" | "po">("poTab", "all");
+  const hasPo = (d: Demand) => (d.pos?.length ?? 0) > 0;
+  const poCounts = { all: datedRows.length, nopo: datedRows.filter(d => !hasPo(d)).length, po: datedRows.filter(hasPo).length };
 
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [requiredBy, setRequiredBy] = useState("");
@@ -115,20 +120,30 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
   // required-for, remarks).
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const found = !s ? datedRows : datedRows.filter(d => {
+    const inTab = datedRows.filter(d => poTab === "all" ? true : poTab === "nopo" ? !hasPo(d) : hasPo(d));
+    const found = !s ? inTab : inTab.filter(d => {
       const items = parseItems<DemandItem>(d.items);
       const hay = [
-        `#${d.demandNo}`, String(d.demandNo), d.demandBy, d.department, d.preparedBy, d.approvedBy,
+        `#${d.demandNo}`, String(d.demandNo), ...(d.pos ?? []).map(p => `#${p.label}`), d.demandBy, d.department, d.preparedBy, d.approvedBy,
         ...items.flatMap(it => [it.material, it.requiredFor, it.remarks]),
       ].filter(Boolean).join(" ").toLowerCase();
       return hay.includes(s);
     });
     return [...found].sort(DEMAND_SORTS[sort]);
-  }, [datedRows, q, sort]);
+  }, [datedRows, q, sort, poTab]);
 
   return (
     <div className="fade-up">
-      <ReportExportControls range={reportRange} filename="demand-register" sheet={{sheetName:"Demands", title:"MATERIAL DEMAND REGISTER", headers:["Material","Demand #","Date","Required by","Requested by","Department","Required for","Quantity","Remarks","Status"], colWidths:[34,12,14,14,22,22,24,12,30,14], rows:shown.flatMap(d=>{const lines=parseItems<DemandItem>(d.items);return (lines.length?lines:[blankItem(1)]).map(it=>[it.material,d.demandNo,fmtDate(d.date),fmtDate(d.requiredBy),d.demandBy,d.department,it.requiredFor,it.quantity,it.remarks,d.status]);})}} chips={<StatChip label="Demands" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search number, person, item…" />} sort={<SortBy options={DEMAND_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? <button onClick={() => { resetForm(); setOpen(o => !o); }} className="btn btn-primary">{open ? "✕ Close" : "＋ New Demand"}</button> : null} />
+      <ReportExportControls range={reportRange} filename="demand-register" sheet={{sheetName:"Demands", title:"MATERIAL DEMAND REGISTER", headers:["Material","Demand #","Date","Required by","Requested by","Department","Required for","Quantity","Remarks","Status","PO #"], colWidths:[34,12,14,14,22,22,24,12,30,14,16], rows:shown.flatMap(d=>{const lines=parseItems<DemandItem>(d.items);return (lines.length?lines:[blankItem(1)]).map(it=>[it.material,d.demandNo,fmtDate(d.date),fmtDate(d.requiredBy),d.demandBy,d.department,it.requiredFor,it.quantity,it.remarks,d.status,(d.pos??[]).length?(d.pos??[]).map(p=>p.label).join(", "):"No PO"]);})}} chips={<StatChip label="Demands" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search number, person, item…" />} sort={<SortBy options={DEMAND_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? <button onClick={() => { resetForm(); setOpen(o => !o); }} className="btn btn-primary">{open ? "✕ Close" : "＋ New Demand"}</button> : null} />
+
+      <div className="tabs no-print" role="tablist" aria-label="Purchase order" style={{ marginBottom: 10 }}>
+        {([["all", "All"], ["nopo", "No PO"], ["po", "PO made"]] as const).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={poTab === k} className={`tab${poTab === k ? " active" : ""}`} onClick={() => setPoTab(k)}
+            title={k === "nopo" ? "No purchase order made against these demands yet" : k === "po" ? "At least one PO made against the demand" : "Every demand"}>
+            {label} <span style={{ opacity: 0.8 }}>{poCounts[k]}</span>
+          </button>
+        ))}
+      </div>
 
       {open && canEdit && (
         <div className="card no-print" style={{ marginBottom: 18, padding: 18 }}>
@@ -167,12 +182,12 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
           <thead>
             <tr>
               <th>Demand #</th><th>Date</th><th>Required by</th><th>Demand by</th>
-              <th>Department</th><th className="num">Items</th><th>Status</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th>
+              <th>Department</th><th className="num">Items</th><th>Status</th><th>PO</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={8} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{q.trim() ? "No demands match your search." : "No demands yet."}</td></tr>
+              <tr><td colSpan={9} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{q.trim() ? "No demands match your search." : poTab === "nopo" ? "Every demand here has a PO." : poTab === "po" ? "No PO made against a demand yet." : "No demands yet."}</td></tr>
             ) : shown.map(d => (
               <tr
                 key={d.id}
@@ -187,6 +202,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
                 <td>{d.department || "—"}</td>
                 <td className="num">{parseItems<DemandItem>(d.items).length}</td>
                 <td><StatusBadge status={d.status} /></td>
+                <td onClick={e => e.stopPropagation()}><PoCell pos={d.pos ?? []} /></td>
                 {/* stopPropagation so Edit/Delete don’t also fire the row’s
                     navigation on the way to their own click handler. */}
                 <td className="no-print" style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
@@ -235,6 +251,16 @@ function ItemsGrid({ items, setItem, addRow, removeRow }: {
       </div>
       <button onClick={addRow} className="btn btn-sm" style={{ marginTop: 8 }}>＋ Add row</button>
     </div>
+  );
+}
+
+// The PO(s) made against a demand, each opening its PO; or a red "No PO" while there is none.
+function PoCell({ pos }: { pos: { id: number; label: string }[] }) {
+  if (!pos.length) return <span style={{ padding: "2px 10px", borderRadius: 999, background: "#fde8e8", color: "#B91C1C", fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>No PO</span>;
+  return (
+    <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+      {pos.map(p => <Link key={p.id} href={`/procurement/po/${p.id}`} style={{ color: "#15803D", fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }} title="Open this PO">#{p.label}</Link>)}
+    </span>
   );
 }
 

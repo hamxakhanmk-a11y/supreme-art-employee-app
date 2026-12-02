@@ -1,8 +1,8 @@
 import { db } from "@/lib/db";
-import { demands } from "@/lib/schema";
+import { demands, purchaseOrders } from "@/lib/schema";
 import { desc } from "drizzle-orm";
 import { requireModule } from "@/lib/pageGuard";
-import { ensureProcurementTables } from "@/lib/procurement";
+import { ensureProcurementTables, posByDemand, docNoLabel } from "@/lib/procurement";
 import DemandClient from "./DemandClient";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +10,14 @@ export const dynamic = "force-dynamic";
 export default async function DemandPage() {
   await requireModule("demand");
   await ensureProcurementTables();
-  const rows = await db.select().from(demands).orderBy(desc(demands.demandNo));
-  return <DemandClient rows={rows} />;
+  const [rows, poRows] = await Promise.all([
+    db.select().from(demands).orderBy(desc(demands.demandNo)),
+    db.select({ id: purchaseOrders.id, poNo: purchaseOrders.poNo, registered: purchaseOrders.registered,
+      demandId: purchaseOrders.demandId, demandNo: purchaseOrders.demandNo })
+      .from(purchaseOrders).orderBy(purchaseOrders.poNo),
+  ]);
+  // Each demand with the PO(s) made against it, so the list can show which demands have none yet.
+  const byDemand = posByDemand(rows, poRows);
+  const withPos = rows.map(d => ({ ...d, pos: (byDemand.get(d.id) ?? []).map(p => ({ id: p.id, label: docNoLabel(p.poNo, p.registered) })) }));
+  return <DemandClient rows={withPos} />;
 }

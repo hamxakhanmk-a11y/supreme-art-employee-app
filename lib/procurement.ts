@@ -526,6 +526,26 @@ export function docNoLabel(no: number | null | undefined, registered: boolean | 
   return `${no}${registered === false ? "u" : ""}`;
 }
 
+// The POs made against each demand, keyed by demand id. A PO made from the demand picker carries the
+// demand's id; one with the demand number typed by hand (no id) matches on the number.
+export function posByDemand<P extends { demandId: number | null; demandNo: number | null }>(
+  demandList: { id: number; demandNo: number }[], poList: P[],
+): Map<number, P[]> {
+  const byNo = new Map(demandList.map(d => [d.demandNo, d.id]));
+  const out = new Map<number, P[]>();
+  for (const p of poList) {
+    const id = p.demandId ?? (p.demandNo != null ? byNo.get(p.demandNo) : undefined);
+    if (id == null) continue;
+    const list = out.get(id) ?? [];
+    list.push(p);
+    out.set(id, list);
+  }
+  return out;
+}
+
+// A GRR is finalised once the supplier's invoice number is in; until then its invoice is pending.
+export const grrInvoicePending = (g: { invNo: string | null }) => !(g.invNo && g.invNo.trim());
+
 // Each form prints one page per copy, named at the foot of the page.
 export const FORM_COPIES: Record<Stage, string[]> = {
   demand: ["Finance Copy", "Procurement Copy"],
