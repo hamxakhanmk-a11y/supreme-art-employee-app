@@ -41,6 +41,9 @@ const STATUS_META = {
 } as const;
 
 type Filter = "all" | "nopo" | "none" | "partial" | "received" | "invoice" | "cancelled";
+// Lists of numbers typed with "/" or "," between them (DC 1224876/1224880/…) may wrap after a separator
+// rather than in the middle of a number: a zero-width space after each one gives the line a place to break.
+const breakable = (t: string) => t.replace(/([/,])(?=\S)/g, "$1\u200B");
 const invoicePending = (r: MasterRow) => r.grns.some(g => g.invoicePending);
 
 // "default" keeps the order the page sends (newest PO first, then PO number, then line order).
@@ -151,9 +154,9 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
           <div className="master-heading"><h2>PROCUREMENT MASTER REPORT</h2><div className="master-control"><span>{meta.code}</span><span>Date: {meta.date}</span><span>Issue Status: {meta.issue}</span></div></div>
         </div>
       </div>
-      {/* One row, wrapping group by group: the line count, search + sort + supplier, the received-status
-          pills, the date range (applied as soon as a date is picked), and Print / Excel at the right end. */}
-      <div className="no-print" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+      {/* Two rows: the line count, search, sort, supplier and the date range (applied as soon as a date is
+          picked) with Print / Excel at the right end; under them the status pills. */}
+      <div className="no-print" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
         <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
           <StatChip label="Lines" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />
         </div>
@@ -166,16 +169,6 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
             {suppliers.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
-        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-          {FILTERS.map(f => (
-            <button key={f.key} onClick={() => setFilter(f.key)} style={{
-              padding: "3px 10px", fontSize: 12, fontWeight: 600, borderRadius: 999, cursor: "pointer",
-              border: `1px solid ${filter === f.key ? "var(--brand)" : "var(--border)"}`,
-              background: filter === f.key ? "var(--brand)" : "var(--bg)",
-              color: filter === f.key ? "#fff" : "var(--text)",
-            }}>{f.label} ({counts[f.key]})</button>
-          ))}
-        </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
           <label className="head-filter">From <input type="date" value={from} max={to} onChange={e => e.target.value && setRange({ from: e.target.value })} style={{ width: 138 }} /></label>
           <label className="head-filter">To <input type="date" value={to} min={from} onChange={e => e.target.value && setRange({ to: e.target.value })} style={{ width: 138 }} /></label>
@@ -184,6 +177,16 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
           <button onClick={() => window.print()} className="btn btn-print">🖨 Print</button>
           <button onClick={exportXlsx} className="btn" disabled={shown.length === 0 || exporting}>{exporting ? "Exporting…" : "⬇ Excel"}</button>
         </div>
+      </div>
+      <div className="no-print" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+          {FILTERS.map(f => (
+            <button key={f.key} onClick={() => setFilter(f.key)} style={{
+              padding: "3px 10px", fontSize: 12, fontWeight: 600, borderRadius: 999, cursor: "pointer",
+              border: `1px solid ${filter === f.key ? "var(--brand)" : "var(--border)"}`,
+              background: filter === f.key ? "var(--brand)" : "var(--bg)",
+              color: filter === f.key ? "#fff" : "var(--text)",
+            }}>{f.label} ({counts[f.key]})</button>
+          ))}
       </div>
 
       {exportError && <p className="no-print" role="alert">{exportError}</p>}
@@ -207,7 +210,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
               const dcNos = r.grns.map(g => g.dcNo).filter(Boolean);
               return (
                 <tr key={i}>
-                  <td style={{ fontWeight: 600, maxWidth: 320 }}>{r.description || "—"}</td>
+                  <td style={{ fontWeight: 600 }}>{r.description || "—"}</td>
                   <td>{r.supplier || "—"}</td>
                   <td>
                     {r.demandNo
@@ -226,30 +229,30 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
                   </td>
                   <td>
                     {r.grns.length === 0 ? (r.poId != null ? <span style={{ color: "#B91C1C", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>No GRR</span> : "—") : r.grns.map(g => (
-                      <div key={g.id} style={{ whiteSpace: "nowrap" }}>
+                      <div key={g.id}>
                         <Link href={`/procurement/grn/${g.id}?ref=report`} className="doc-link">#{g.label}</Link>
-                        <span className="doc-date" style={{ marginLeft: 6 }}>{fmtDate(g.date)}</span>
+                        <div className="doc-date">{fmtDate(g.date)}</div>
                       </div>
                     ))}
                   </td>
-                  <td style={{ color: gatePasses.length ? "var(--text)" : "var(--text3)" }}>{gatePasses.length ? gatePasses.join(", ") : "—"}</td>
+                  <td style={{ color: gatePasses.length ? "var(--text)" : "var(--text3)" }}>{gatePasses.length ? breakable(gatePasses.join(", ")) : "—"}</td>
                   <td>
                     {r.grns.length === 0 ? <span style={{ color: "var(--text3)" }}>—</span> : r.grns.map(g => (
-                      <div key={g.id} style={{ whiteSpace: "nowrap" }}>
+                      <div key={g.id}>
                         {g.invoicePending
                           ? <span style={{ color: "#B45309", fontWeight: 700, fontSize: 12 }} title={`GRR #${g.label}: the supplier's invoice number isn't in yet`}>Pending</span>
-                          : g.invNo}
+                          : breakable(g.invNo)}
                       </div>
                     ))}
                   </td>
-                  <td style={{ color: dcNos.length ? "var(--text)" : "var(--text3)" }}>{dcNos.length ? dcNos.join(", ") : "—"}</td>
+                  <td style={{ color: dcNos.length ? "var(--text)" : "var(--text3)" }}>{dcNos.length ? breakable(dcNos.join(", ")) : "—"}</td>
                   <td>
                     {/* One badge per GRR that received this line. */}
                     {r.grns.length === 0 ? <span style={{ color: "var(--text3)" }}>—</span>
                       : <span style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}>{r.grns.map(g => <QcBadge key={g.id} result={g.qc} />)}</span>}
                   </td>
                   <td>
-                    <span title={r.cancelNote} style={{ padding: "2px 10px", borderRadius: 999, background: st.bg, color: st.fg, fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>{st.label}</span>
+                    <span title={r.cancelNote} style={{ display: "inline-block", padding: "2px 10px", borderRadius: 999, background: st.bg, color: st.fg, fontSize: 11, fontWeight: 700, lineHeight: 1.35 }}>{st.label}</span>
                   </td>
                 </tr>
               );
@@ -260,10 +263,24 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
 
       <style jsx>{`
         .master-letterhead { display: none; }
-        .master-table { padding: 0; overflow: auto; width: fit-content; max-width: 100%; max-height: calc(100vh - 235px); min-height: 160px; }
-        .master-table table { width: auto; }
-        .master-table th, .master-table td { padding: 7px 10px; }
-        .master-table thead th { background: #f3eee4; color: #111; position: sticky; top: 0; z-index: 3; }
+        /* The table fills the screen's width: each column has a fixed share, and long text (descriptions,
+           supplier names, lists of DC / invoice numbers) wraps onto the next line instead of widening the
+           table. Below 1100px it scrolls sideways rather than squeezing. */
+        .master-table { padding: 0; overflow: auto; width: 100%; max-height: calc(100vh - 200px); min-height: 160px; }
+        .master-table table { width: 100%; min-width: 1100px; table-layout: fixed; }
+        .master-table th, .master-table td { padding: 7px 8px; vertical-align: top; }
+        .master-table td { overflow-wrap: anywhere; line-height: 1.35; }
+        .master-table thead th { background: #f3eee4; color: #111; position: sticky; top: 0; z-index: 3; white-space: normal; line-height: 1.2; vertical-align: bottom; }
+        .master-table th:nth-child(1) { width: 22%; }
+        .master-table th:nth-child(2) { width: 13%; }
+        .master-table th:nth-child(3) { width: 7%; }
+        .master-table th:nth-child(4) { width: 7%; }
+        .master-table th:nth-child(5) { width: 7%; }
+        .master-table th:nth-child(6) { width: 6%; }
+        .master-table th:nth-child(7) { width: 11%; }
+        .master-table th:nth-child(8) { width: 11%; }
+        .master-table th:nth-child(9) { width: 7%; }
+        .master-table th:nth-child(10) { width: 9%; }
         .master-table tbody tr:hover { transform: none; }
         @media print {
           .master-letterhead { display: block; font-family: "Times New Roman", serif; color: #000; break-inside: avoid; }
@@ -278,7 +295,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
           .master-letterhead h2 { color: #a32d2d; text-align: center; font-size: 17pt; margin: 6px 0 7px; }
           .master-letterhead p { font-size: 9pt; margin-bottom: 12px; }
           .master-table { overflow: visible !important; max-height: none !important; width: 100% !important; max-width: none !important; border-radius: 0; border: none !important; box-shadow: none !important; }
-          .master-table table { table-layout: fixed; width: 100% !important; }
+          .master-table table { table-layout: fixed; width: 100% !important; min-width: 0 !important; }
           .master-table thead { display: table-header-group; }
           .master-table thead th { position: static; }
           .master-table tr { break-inside: avoid; }
@@ -292,12 +309,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
             border: none !important; outline: none !important; box-shadow: none !important;
           }
           .master-table th { letter-spacing: 0; }
-          .master-table th:first-child { width: 19%; }
-          .master-table th:nth-child(2) { width: 14%; }
-          .master-table th:nth-child(3) { width: 9%; }
-          .master-table th:nth-child(4) { width: 9%; }
-          .master-table th:nth-child(5) { width: 11%; }
-          .master-table th:nth-child(10) { width: 11%; }
+
           .master-table td span { white-space: normal !important; }
         }
         .doc-link { color: var(--brand); font-weight: 700; text-decoration: none; }
