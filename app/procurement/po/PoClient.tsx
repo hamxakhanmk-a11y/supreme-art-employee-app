@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import ReportExportControls, { useReportRange, StatChip } from "@/components/ReportExportControls";
+import { inReportRange } from "@/lib/report-export";
 import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
 import { cmpText } from "@/lib/listTools";
 import { useRouter } from "next/navigation";
@@ -16,7 +17,7 @@ interface Po {
   expectedDate: string | null; terms: string | null; orderPlacedBy: string | null;
   items: string; status: string; registered: boolean | null; discount: number | null; discountText?: string | null;
   receivedAt?: string | null; receivedBy?: string | null;   // goods physically in (Mark received), before the GRR
-  grrs?: { id: number; label: string; invoicePending: boolean }[];   // the GRR(s) made against it
+  grrs?: { id: number; label: string; invoicePending: boolean; date?: string }[];   // the GRR(s) made against it
 }
 interface OpenDemand {
   id: number; demandNo: number; demandBy: string | null; items: string;
@@ -543,7 +544,7 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
                 <td className="num">{parseItems<PoItem>(p.items).length}</td>
                 <td><TaxCell p={p} /></td>
                 <td onClick={e => e.stopPropagation()}><ReceiveCell p={p} canReceive={canReceive} onMark={() => setMarking(p)} onUndo={() => undoReceived(p)} /></td>
-                <td onClick={e => e.stopPropagation()}><GrrCell p={p} /></td>
+                <td onClick={e => e.stopPropagation()}><GrrCell p={p} range={reportRange} /></td>
                 <td className="no-print" style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
                   <Link href={`/procurement/po/${p.id}`} className="btn btn-xs" style={{ marginRight: 4 }}>View</Link>
                   {canEdit && <button onClick={() => openEdit(p)} className="btn btn-xs" style={{ marginRight: 4 }}>Edit</button>}
@@ -566,10 +567,17 @@ function CountCell({ n }: { n: number }) {
   return <span style={{ color: n ? "var(--text2)" : "var(--text3)", fontWeight: 600 }}>{n}</span>;
 }
 
-// The GRR(s) made against a PO, each opening its GRR, with "invoice pending" under one still waiting for the
+// A date shown under a PO / GRR number when it falls outside the From / To picked above the list — the
+// document belongs to this row but isn't counted in the other tab for these dates.
+function OutsideDate({ date, range }: { date?: string; range: { from: string; to: string } }) {
+  if (!date || inReportRange(date, range.from, range.to)) return null;
+  return <div title="Outside the dates picked" style={{ fontSize: 10.5, fontWeight: 700, color: "#B45309", whiteSpace: "nowrap" }}>{fmtDate(date)}</div>;
+}
+
+// The GRR(s) made against a PO, each opening its GRR (its date under it when outside the dates picked), with "invoice pending" under one still waiting for the
 // supplier's invoice number and "part done" while the PO isn't fully received. With none: "No GRR" — red once
 // the goods are marked received (the GRR is overdue), quiet grey while the PO is still pending.
-function GrrCell({ p }: { p: Po }) {
+function GrrCell({ p, range }: { p: Po; range: { from: string; to: string } }) {
   const grrs = p.grrs ?? [];
   const pill: React.CSSProperties = { padding: "2px 10px", borderRadius: 999, fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" };
   if (!grrs.length) {
@@ -581,8 +589,11 @@ function GrrCell({ p }: { p: Po }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
       <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
         {grrs.map(g => (
-          <Link key={g.id} href={`/procurement/grn/${g.id}`} title={g.invoicePending ? "Open this GRR — its invoice is pending" : "Open this GRR"}
-            style={{ color: g.invoicePending ? "#B45309" : "#15803D", fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>#{g.label}</Link>
+          <span key={g.id}>
+            <Link href={`/procurement/grn/${g.id}`} title={g.invoicePending ? "Open this GRR — its invoice is pending" : "Open this GRR"}
+              style={{ color: g.invoicePending ? "#B45309" : "#15803D", fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>#{g.label}</Link>
+            <OutsideDate date={g.date} range={range} />
+          </span>
         ))}
       </span>
       {grrs.some(g => g.invoicePending) && <span style={{ fontSize: 10.5, fontWeight: 700, color: "#B45309" }}>invoice pending</span>}

@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import ReportExportControls, { useReportRange, StatChip } from "@/components/ReportExportControls";
+import { inReportRange } from "@/lib/report-export";
 import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
 import { cmpText } from "@/lib/listTools";
 import { useRouter } from "next/navigation";
@@ -14,7 +15,7 @@ interface Demand {
   demandBy: string | null; department: string | null; preparedBy: string | null;
   approvedBy: string | null; sectionIncharge: string | null; items: string;
   status: string; createdByName: string | null;
-  pos?: { id: number; label: string }[];   // the PO(s) made against it
+  pos?: { id: number; label: string; date?: string }[];   // the PO(s) made against it
   cancelledAt?: string | null; cancelledBy?: string | null; cancelReason?: string | null;
 }
 
@@ -216,7 +217,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
                 <td>{d.department || "—"}</td>
                 <td className="num">{parseItems<DemandItem>(d.items).length}</td>
                 <td onClick={e => e.stopPropagation()}><StatusCell d={d} canCancel={canCancel} onCancel={() => setCancelling(d)} onRestore={() => restore(d)} /></td>
-                <td onClick={e => e.stopPropagation()}>{isCancelled(d) && !hasPo(d) ? <span style={{ color: "var(--text3)" }}>—</span> : <PoCell pos={d.pos ?? []} />}</td>
+                <td onClick={e => e.stopPropagation()}>{isCancelled(d) && !hasPo(d) ? <span style={{ color: "var(--text3)" }}>—</span> : <PoCell pos={d.pos ?? []} range={reportRange} />}</td>
                 {/* stopPropagation so Edit/Delete don’t also fire the row’s
                     navigation on the way to their own click handler. */}
                 <td className="no-print" style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
@@ -335,12 +336,25 @@ function CountCell({ n }: { n: number }) {
   return <span style={{ color: n ? "var(--text2)" : "var(--text3)", fontWeight: 600 }}>{n}</span>;
 }
 
-// The PO(s) made against a demand, each opening its PO; or a red "No PO" while there is none.
-function PoCell({ pos }: { pos: { id: number; label: string }[] }) {
+// A date shown under a PO / GRR number when it falls outside the From / To picked above the list — the
+// document belongs to this row but isn't counted in the other tab for these dates.
+function OutsideDate({ date, range }: { date?: string; range: { from: string; to: string } }) {
+  if (!date || inReportRange(date, range.from, range.to)) return null;
+  return <div title="Outside the dates picked" style={{ fontSize: 10.5, fontWeight: 700, color: "#B45309", whiteSpace: "nowrap" }}>{fmtDate(date)}</div>;
+}
+
+// The PO(s) made against a demand, each opening its PO (its date under it when outside the dates picked);
+// or a red "No PO" while there is none.
+function PoCell({ pos, range }: { pos: { id: number; label: string; date?: string }[]; range: { from: string; to: string } }) {
   if (!pos.length) return <span style={{ padding: "2px 10px", borderRadius: 999, background: "#fde8e8", color: "#B91C1C", fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>No PO</span>;
   return (
     <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
-      {pos.map(p => <Link key={p.id} href={`/procurement/po/${p.id}`} style={{ color: "#15803D", fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }} title="Open this PO">#{p.label}</Link>)}
+      {pos.map(p => (
+        <span key={p.id}>
+          <Link href={`/procurement/po/${p.id}`} style={{ color: "#15803D", fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }} title="Open this PO">#{p.label}</Link>
+          <OutsideDate date={p.date} range={range} />
+        </span>
+      ))}
     </span>
   );
 }
