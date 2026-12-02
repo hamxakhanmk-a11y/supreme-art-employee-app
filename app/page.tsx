@@ -70,12 +70,13 @@ function severity(daysLeft: number): { label: string; color: string; bg: string;
 }
 
 // The Super Admin (and any role given Owner Dashboard) gets the owner dashboard (app/dashboard/OwnerDashboard.tsx); everyone else this one.
-export default async function Home({ searchParams }: { searchParams: Promise<{ efrom?: string; eto?: string; afrom?: string; ato?: string; erecv?: string }> }) {
+export default async function Home({ searchParams }: { searchParams: Promise<{ efrom?: string; eto?: string; afrom?: string; ato?: string; erecv?: string; pfrom?: string; pto?: string }> }) {
   const user = await getSession();
   if (user && (user.role === "superadmin" || await roleCanAccess(user.role, "dashboard.owner"))) {
     const sp = await searchParams;
     const exp = dashboardRange({ from: sp.efrom, to: sp.eto }), att = dashboardRange({ from: sp.afrom, to: sp.ato });
-    return <OwnerDashboard exp={exp} att={att} received={sp.erecv === "1"} today={exp.today} />;
+    const proc = dashboardRange({ from: sp.pfrom, to: sp.pto });
+    return <OwnerDashboard exp={exp} att={att} proc={proc} received={sp.erecv === "1"} today={exp.today} />;
   }
   return <Dashboard />;
 }

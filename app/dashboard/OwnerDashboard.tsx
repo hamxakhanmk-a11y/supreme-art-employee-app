@@ -5,6 +5,7 @@ import { currentlyOut } from "@/lib/stationServer";
 import { vehiclesOut } from "@/lib/fleetServer";
 import { loadExpenses, cnicAlerts, lateComers, daysOffOver2, cardsOut, poRateIncreases, lastMonth, goodsReceived } from "@/lib/ownerDashboard";
 import { formatMins } from "@/lib/station";
+import { procurementCheck } from "@/lib/procurementCheck";
 import DashboardView, { type DashData, type Loaded, type Range } from "./DashboardView";
 
 // The server runs on UTC; the gate keeps Karachi time.
@@ -23,10 +24,10 @@ async function settle<T>(p: Promise<T>): Promise<Loaded<T>> {
   catch (e: any) { console.warn("Dashboard section failed:", e?.message); return { ok: false, error: e?.message || "Could not load" }; }
 }
 
-// Expense and Attendance each have their own period; Late today, CNIC expiry and Outside are as of now.
+// Expense, Attendance and the Procurement check each have their own period; Late today, CNIC expiry and Outside are as of now.
 // received: the Expense band shows what came in during its period; otherwise (the default) what was ordered.
-export default async function OwnerDashboard({ exp: er, att: ar, received, today }: { exp: Range; att: Range; received: boolean; today: string }) {
-  const [exp, cnic, late, lateToday, off, people, vehicles, cards, rates, goods] = await Promise.all([
+export default async function OwnerDashboard({ exp: er, att: ar, proc: pr, received, today }: { exp: Range; att: Range; proc: Range; received: boolean; today: string }) {
+  const [exp, cnic, late, lateToday, off, people, vehicles, cards, rates, goods, check] = await Promise.all([
     settle(loadExpenses(er.from, er.to, received ? "received" : "ordered").then(s => ({
       total: s.total, purchase: s.purchase, procurement: s.procurement, earlierPos: s.procurementEarlierPos, skipped: s.skipped.length,
       // Only the totals travel to the page; every line is on the expense page.
@@ -46,7 +47,9 @@ export default async function OwnerDashboard({ exp: er, att: ar, received, today
     settle(poRateIncreases(lastMonth(today).from, today)),
     // Goods physically in during the Expense period (PO marked received), and any still waiting for a GRR.
     settle(goodsReceived(er.from, er.to)),
+    // Demands → POs → GRRs tallied for the check's own period.
+    settle(procurementCheck(pr.from, pr.to)),
   ]);
-  const data: DashData = { expRange: er, attRange: ar, received, today, exp, cnic, late, lateToday, off, people, vehicles, cards, rates, ratesFrom: lastMonth(today).from, goods };
+  const data: DashData = { expRange: er, attRange: ar, procRange: { from: pr.from, to: pr.to }, received, today, exp, cnic, late, lateToday, off, people, vehicles, cards, rates, ratesFrom: lastMonth(today).from, goods, check };
   return <DashboardView data={data} />;
 }

@@ -1282,6 +1282,28 @@ select.edit-cell:focus { border-color: var(--brand); background: var(--bg); }
 .od-zone-1 { background: #fffbe8; border-color: #fbe7a1; }
 .od-zone-2 { background: #fff6cc; border-color: #f7dc6f; }
 .od-zone-3 { background: #fdefb2; border-color: #eecb4d; }
+.od-zone-4 { background: #f5f3ff; border-color: #ddd6fe; }
+/* Procurement check: two ledgers (Demand → PO, PO → GRR) and the "Needs a look" list, side by side on a wide
+   screen. Each line is a step of the tally: sign, what it is, how many; a line with documents opens them. */
+.od-check { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px; margin-top: 6px; }
+.od-ledger { background: #fff; border: 1px solid var(--border); border-left: 4px solid #7c3aed; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; min-width: 0; }
+.od-ledger.off { border-left-color: #b91c1c; }
+.od-ledger-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 4px; }
+.od-ok { font-size: 11px; font-weight: 800; color: #15803d; background: #dcf5dc; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.od-bad { font-size: 11px; font-weight: 800; color: #b91c1c; background: #fde8e8; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.od-ll { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; align-items: baseline; width: 100%; text-align: left; font: inherit; font-size: 12.5px; color: var(--text); background: none; border: none; border-radius: 6px; padding: 3px 4px; }
+.od-ll.link { cursor: pointer; }
+.od-ll.link:hover { background: #f5f3ff; }
+.od-ll.link .od-ll-label { text-decoration: underline; text-decoration-color: #c4b5fd; text-underline-offset: 2px; }
+.od-ll-sign { font-weight: 800; color: var(--text2); text-align: center; }
+.od-ll-n { font-weight: 800; font-variant-numeric: tabular-nums; }
+.od-ll.zero { color: var(--text3); }
+.od-ll.zero .od-ll-n { font-weight: 600; }
+.od-ll-start { font-weight: 700; }
+.od-ll-equals { font-weight: 800; border-top: 1px solid var(--border); border-radius: 0; margin-top: 2px; padding-top: 4px; }
+.od-ll-issue .od-ll-sign { color: #b91c1c; }
+.od-ledger-foot { margin-top: auto; padding-top: 6px; font-size: 11px; color: var(--text2); line-height: 1.4; }
+.od-ledger-foot.off { color: #b91c1c; }
 .od-sec { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--text2); margin: 0 0 6px; }
 .od-sec small { font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text3); }
 

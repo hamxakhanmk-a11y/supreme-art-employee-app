@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { CnicAlert, LateComer, DaysOff, CardOut, GoodsIn } from "@/lib/ownerDashboard";
 import type { RateIncrease } from "@/lib/rateChanges";
+import type { ProcurementCheck, Ledger, DocRef, CheckLine } from "@/lib/procurementCheck";
 import type { OutNow } from "@/lib/stationServer";
 import { formatLate } from "@/lib/attendance";
 import RangePicker from "./RangePicker";
@@ -16,7 +17,7 @@ export type Range = { from: string; to: string };
 type CategoryRow = { category: string; total: number; purchase: number; procurement: number; lines: number };
 type VehicleRow = { id: number; vehicleNo: string; vehicleName: string; driver: string; destination: string; at: string; since: string };
 export interface DashData {
-  expRange: Range; attRange: Range; received: boolean; today: string;   // received: Expense shows Received, else Ordered
+  expRange: Range; attRange: Range; procRange: Range; received: boolean; today: string;   // received: Expense shows Received, else Ordered
   exp: Loaded<{ total: number; purchase: number; procurement: number; earlierPos: number; skipped: number; categories: CategoryRow[] }>;
   cnic: Loaded<CnicAlert[]>;
   late: Loaded<LateComer[]>;
@@ -28,6 +29,7 @@ export interface DashData {
   rates: Loaded<RateIncrease[]>;   // PO rate increases on POs placed in the last month
   ratesFrom: string;               // that month's first day
   goods: Loaded<GoodsIn[]>;        // POs marked received in the Expense period, plus any still waiting for a GRR
+  check: Loaded<ProcurementCheck>; // demands → POs → GRRs tallied for the Procurement check's period
 }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -35,14 +37,16 @@ const rate = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2
 const pct = (n: number) => `${n >= 10 ? Math.round(n) : Math.round(n * 10) / 10}%`;
 
 export default function DashboardView({ data }: { data: DashData }) {
-  const { expRange: er, attRange: ar, received, today, exp, cnic, late, lateToday, off, people, vehicles, cards, rates, ratesFrom, goods } = data;
-  // Each band's period is kept in the address under its own names, next to the other band's.
+  const { expRange: er, attRange: ar, procRange: pr, received, today, exp, cnic, late, lateToday, off, people, vehicles, cards, rates, ratesFrom, goods, check } = data;
+  // Each band's period is kept in the address under its own names, next to the other bands'.
   const recv: Record<string, string> = received ? { erecv: "1" } : {};
-  const expKeep = { afrom: ar.from, ato: ar.to, ...recv }, attKeep = { efrom: er.from, eto: er.to, ...recv };
+  const procParams = { pfrom: pr.from, pto: pr.to };
+  const expKeep = { afrom: ar.from, ato: ar.to, ...procParams, ...recv }, attKeep = { efrom: er.from, eto: er.to, ...procParams, ...recv };
+  const procKeep = { efrom: er.from, eto: er.to, afrom: ar.from, ato: ar.to, ...recv };
   const router = useRouter(), pathname = usePathname();
   const setReceived = (on: boolean) => {
     if (on === received) return;
-    const q = new URLSearchParams({ efrom: er.from, eto: er.to, afrom: ar.from, ato: ar.to });
+    const q = new URLSearchParams({ efrom: er.from, eto: er.to, afrom: ar.from, ato: ar.to, ...procParams });
     if (on) q.set("erecv", "1");
     router.push(`${pathname}?${q}`, { scroll: false });
   };
@@ -197,9 +201,79 @@ export default function DashboardView({ data }: { data: DashData }) {
 
       </div>
 
+      <div className="od-zone od-zone-4">
+        <div className="od-sec">Procurement check <small>· demands, POs and GRRs tallied for the period, the way it&apos;s done by hand</small></div>
+        <RangePicker from={pr.from} to={pr.to} today={today} fromKey="pfrom" toKey="pto" keep={procKeep} />
+        {check.ok ? (() => {
+          const c = check.data;
+          const openList = (line: CheckLine, ledger: Ledger) => {
+            const key = `chk-${line.key}`;
+            details[key] = { fam: "proc", label: `${ledger.title} · ${line.label} (${line.count})`, body: () => (
+              <><div className="od-sub">{line.hint} — {dmy(pr.from)} to {dmy(pr.to)}.</div>
+                <List>{line.items.map(it => <Row key={`${it.kind}-${it.id}`} left={<DocLink d={it} />} right={<span className="od-dim">{it.note || ""}</span>} />)}</List></>
+            ) };
+            return key;
+          };
+          return (
+            <div className="od-check">
+              {[c.demandToPo, c.poToGrr].map(ledger => (
+                <div key={ledger.title} className={`od-ledger${ledger.balanced ? "" : " off"}`}>
+                  <div className="od-ledger-head">
+                    <b>{ledger.title}</b>
+                    {ledger.balanced
+                      ? <span className="od-ok">✓ Balanced</span>
+                      : <span className="od-bad">✕ Off by {Math.abs(ledger.computed - ledger.actual)}</span>}
+                  </div>
+                  {ledger.lines.map(line => {
+                    const clickable = line.items.length > 0;
+                    const key = clickable ? openList(line, ledger) : "";
+                    const sign = line.op === "minus" ? "−" : line.op === "plus" ? "+" : line.op === "equals" ? "=" : "";
+                    const cls = `od-ll od-ll-${line.op}${line.count === 0 && (line.op === "minus" || line.op === "plus") ? " zero" : ""}`;
+                    const inner = <><span className="od-ll-sign">{sign}</span><span className="od-ll-label">{line.label}</span><span className="od-ll-n">{line.count}</span></>;
+                    return clickable
+                      ? <button key={line.key} type="button" className={`${cls} link`} onClick={() => setOpen(key)} title={`${line.hint} — click to see them`}>{inner}</button>
+                      : <div key={line.key} className={cls} title={line.hint || undefined}>{inner}</div>;
+                  })}
+                  <div className={ledger.balanced ? "od-ledger-foot" : "od-ledger-foot off"}>
+                    {ledger.balanced
+                      ? <>Matches the <b>{ledger.actual}</b> {ledger.actualLabel} — the same count the {ledger.title.endsWith("GRR") ? "GRR" : "PO"} tab shows for these dates.</>
+                      : <>The {ledger.actualLabel} come to <b>{ledger.actual}</b>, the steps to <b>{ledger.computed}</b>.</>}
+                  </div>
+                </div>
+              ))}
+              <div className="od-ledger">
+                <div className="od-ledger-head"><b>Needs a look</b>{c.issues.length ? <span className="od-bad">{c.issues.reduce((s, i) => s + i.items.length, 0)}</span> : <span className="od-ok">✓ Nothing</span>}</div>
+                {c.issues.length === 0
+                  ? <div className="od-sub" style={{ padding: "4px 2px" }}>No document in this period breaks the chain: every PO&apos;s demand and every GRR&apos;s PO is on the list, and no cancelled demand has a PO.</div>
+                  : c.issues.map(issue => {
+                    const key = `chk-${issue.key}`;
+                    details[key] = { fam: "proc", label: `Needs a look · ${issue.label}`, body: () => (
+                      <><div className="od-sub">{issue.hint}.</div>
+                        <List>{issue.items.map(it => <Row key={`${it.kind}-${it.id}`} left={<DocLink d={it} />} right={<span className="od-dim">{it.note || ""}</span>} />)}</List></>
+                    ) };
+                    return <button key={issue.key} type="button" className="od-ll od-ll-issue link" onClick={() => setOpen(key)} title={issue.hint}>
+                      <span className="od-ll-sign">!</span><span className="od-ll-label">{issue.label}</span><span className="od-ll-n">{issue.items.length}</span></button>;
+                  })}
+                <div className="od-ledger-foot">
+                  On the tabs for {dmy(pr.from)} – {dmy(pr.to)}: Demand {c.tabs.demands} (PO made {c.tabs.demandsWithPo} · No PO {c.tabs.demandsNoPo} · Cancelled {c.tabs.demandsCancelled}),
+                  PO {c.tabs.pos} (Pending {c.tabs.posPending} · Received {c.tabs.posReceived}), GRR {c.tabs.grrs}.
+                </div>
+              </div>
+            </div>
+          );
+        })() : <div className="od-sub">Could not load</div>}
+      </div>
+
       {popUp()}
     </div>
   );
+}
+
+// A document in a Procurement check list: its number (opening it) and its date.
+function DocLink({ d }: { d: DocRef }) {
+  const href = d.kind === "demand" ? `/procurement/demand/${d.id}` : d.kind === "po" ? `/procurement/po/${d.id}` : `/procurement/grn/${d.id}`;
+  const kind = d.kind === "demand" ? "Demand" : d.kind === "po" ? "PO" : "GRR";
+  return <><Link href={href}>{kind} {d.no}</Link> <span className="od-dim">· {dmy(d.date)}</span></>;
 }
 
 function List({ children }: { children: ReactNode }) { return <div className="od-list">{children}</div>; }
