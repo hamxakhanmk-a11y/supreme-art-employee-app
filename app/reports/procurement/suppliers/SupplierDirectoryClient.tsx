@@ -10,6 +10,7 @@ import { StatChip } from "@/components/ReportExportControls";
 import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
 import { cmpText } from "@/lib/listTools";
 import { productKey } from "@/lib/rateChanges";
+import { useColumnFilters } from "@/components/ColumnFilter";
 
 export interface DirectoryRow {
   product: string;
@@ -258,7 +259,7 @@ export default function SupplierDirectoryClient({
     return out;
   }, [canonRows, rateNotes]);
 
-  const filteredOrders = useMemo(() => rows.filter(r => {
+  const ordersListed = useMemo(() => rows.filter(r => {
     if (supplierFilter && r.supplier !== supplierFilter) return false;
     if (!inRange(r)) return false;
     const s = q.trim().toLowerCase();
@@ -273,13 +274,29 @@ export default function SupplierDirectoryClient({
     rate: (a, b) => b.rate - a.rate,
     net: (a, b) => b.net - a.net,
   };
-  const filteredReceived = useMemo(() => received.filter(r => {
+  const receivedListed = useMemo(() => received.filter(r => {
     if (supplierFilter && r.supplier !== supplierFilter) return false;
     if (!inReportRange(r.date, fromDate, toDate)) return false;
     const s = q.trim().toLowerCase();
     return !s || `${r.product} ${r.supplier} ${r.grr} ${r.po}`.toLowerCase().includes(s);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }).sort((a, b) => (RECEIVED_SORTS[sort]?.(a, b) ?? 0) || b.date.localeCompare(a.date)), [received, q, supplierFilter, fromDate, toDate, sort]);
+  // Green ▼ column filters (as the Tracker Sale Report), one set per view: a tick list where values repeat
+  // (supplier, brand), a search where they don't (dates, products, GRR / PO numbers).
+  const cfReceived = useColumnFilters(receivedListed, {
+    date: { label: "GRR Date", kind: "search", get: r => fmtDate(r.date) },
+    product: { label: "Product / Description", kind: "search", get: r => r.product },
+    supplier: { label: "Supplier", kind: "list", get: r => r.supplier },
+    grrPo: { label: "GRR / PO", kind: "search", get: r => [r.grr, r.po] },
+  });
+  const filteredReceived = cfReceived.rows;
+  const cfOrders = useColumnFilters(ordersListed, {
+    date: { label: "Date", kind: "search", get: r => (r.date ? fmtDate(r.date) : "") },
+    product: { label: "Product / Description", kind: "search", get: r => r.product },
+    supplier: { label: "Supplier", kind: "list", get: r => r.supplier },
+    brand: { label: "Brand", kind: "list", get: r => r.supplierBrand },
+  });
+  const filteredOrders = cfOrders.rows;
   const receivedTotal = useMemo(() => filteredReceived.reduce((s, r) => s + r.net, 0), [filteredReceived]);
   // The owner switches Every order to it; roles without Every order switch By product to it.
   const showReceived = views.received && (receivedForced || (receivedOnly && (activeView === "orders" || byProductOnly)));
@@ -309,7 +326,7 @@ export default function SupplierDirectoryClient({
     productCount: number;   // the product's POs from every supplier (in the dates)
     shownRate: number | null; shownTaxPct: number; shownUom: string; poUom: string; noted: boolean;
   };
-  const byProduct = useMemo(() => {
+  const byProductListed = useMemo(() => {
     const map = new Map<string, Map<string, SupplierAgg>>();
     for (const r of canonRows) {
       if (!inRange(r)) continue;
@@ -363,6 +380,23 @@ export default function SupplierDirectoryClient({
     }
     return flat;
   }, [canonRows, canonNotes, q, supplierFilter, fromDate, toDate, sort]);
+  const cfProduct = useColumnFilters(byProductListed, {
+    product: { label: "Product / Description", kind: "search", get: r => r.product },
+    supplier: { label: "Supplier", kind: "list", get: r => r.supplier },
+    brand: { label: "Brand", kind: "list", get: r => r.agg.brand },
+  });
+  // A column filter can take out some of a product's suppliers: its merged cell then spans the ones left.
+  const byProduct = useMemo(() => {
+    const list = cfProduct.rows;
+    if (list === byProductListed) return list;
+    return list.map((r, i) => {
+      const first = i === 0 || list[i - 1].product !== r.product;
+      let size = 1;
+      if (first) while (i + size < list.length && list[i + size].product === r.product) size++;
+      return { ...r, isFirstOfProduct: first, groupSize: first ? size : r.groupSize };
+    });
+  }, [cfProduct.rows, byProductListed]);
+  const cfView = showReceived ? cfReceived : activeView === "orders" ? cfOrders : cfProduct;
 
   // ---- Rate history (By product view) ----
   // Every order of one product from one supplier, newest first. Built from all
@@ -524,15 +558,17 @@ export default function SupplierDirectoryClient({
         </div>
       </div>
 
+      {cfView.chips}
+      {cfView.modal}
       <div className="rpt-table-wrap rpt-table-wrap--fit">
         {showReceived ? (
           <table className="rpt-table">
             <thead>
               <tr>
-                <th>GRR Date</th>
-                <th className="wrap">Product / Description</th>
-                <th className="wrap">Supplier</th>
-                <th>GRR / PO</th>
+                <th>GRR Date {cfReceived.head("date")}</th>
+                <th className="wrap">Product / Description {cfReceived.head("product")}</th>
+                <th className="wrap">Supplier {cfReceived.head("supplier")}</th>
+                <th>GRR / PO {cfReceived.head("grrPo")}</th>
                 <th className="num">Qty</th>
                 <th className="num">Rate</th>
                 <th>Tax %</th>
@@ -570,10 +606,10 @@ export default function SupplierDirectoryClient({
           <table className="rpt-table sd-orders">
             <thead>
               <tr>
-                <th>Date</th>
-                <th className="wrap">Product / Description</th>
-                <th className="wrap">Supplier</th>
-                <th className="wrap">Brand</th>
+                <th>Date {cfOrders.head("date")}</th>
+                <th className="wrap">Product / Description {cfOrders.head("product")}</th>
+                <th className="wrap">Supplier {cfOrders.head("supplier")}</th>
+                <th className="wrap">Brand {cfOrders.head("brand")}</th>
                 <th>Rate</th>
                 <th>Tax %</th>
                 <th className="num">Gross</th>
@@ -636,9 +672,9 @@ export default function SupplierDirectoryClient({
           <table className="rpt-table">
             <thead>
               <tr>
-                <th className="wrap">Product / Description</th>
-                <th className="wrap">Supplier</th>
-                <th>Brand</th>
+                <th className="wrap">Product / Description {cfProduct.head("product")}</th>
+                <th className="wrap">Supplier {cfProduct.head("supplier")}</th>
+                <th>Brand {cfProduct.head("brand")}</th>
                 <th>Rate</th>
                 <th>Tax %</th>
                 <th>Total</th>

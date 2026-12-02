@@ -8,6 +8,7 @@ import ReportLetterhead from "@/components/ReportLetterhead";
 import { downloadWorkbookXlsx } from "@/lib/xlsx";
 import { reportLetterhead } from "@/lib/report-export";
 import type { FleetMonth } from "@/lib/fleetMonthly";
+import { useColumnFilters } from "@/components/ColumnFilter";
 
 // Fleet Management — Log Book Details, one month. The sheet the office signs:
 // per vehicle, the card money (opening, top-up, consumption, closing) and the
@@ -42,6 +43,18 @@ function consumptionHref(month: string, r: FleetMonth["rows"][number]): string {
   })}`;
 }
 
+// The TOTAL row for the vehicles a column filter leaves, added up as lib/fleetMonthly.ts adds the whole sheet.
+function sumRows(rows: FleetMonth["rows"]): FleetMonth["totals"] {
+  const money = (n: number) => Math.round(n * 100) / 100;
+  const total = (pick: (r: FleetMonth["rows"][number]) => number | null) => money(rows.reduce((s, r) => s + (pick(r) ?? 0), 0));
+  return {
+    opening: total(r => r.opening), topup: total(r => r.topup), consumption: total(r => r.consumption),
+    km: rows.reduce((s, r) => s + r.km, 0), closing: total(r => r.closing),
+    litres: Math.round(rows.reduce((s, r) => s + (r.litres ?? 0), 0) * 10) / 10,
+    maintenance: total(r => r.maintenance),
+  };
+}
+
 export default function MonthlyReport({ data, readOnly = false, canOpenCards = false, lead, nav }: {
   data: FleetMonth; readOnly?: boolean;
   /** Controls shown at the start of the toolbar row (the month picker). */
@@ -55,7 +68,14 @@ export default function MonthlyReport({ data, readOnly = false, canOpenCards = f
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const period = monthName(data.month);   // the letterhead prints it as "Date: October 2026"
-  const t = data.totals;
+  // Green ▼ column filters (as the Tracker Sale Report) on the two columns that name the vehicle; the
+  // figures aren't filtered. With a filter on, the TOTAL row adds up only the vehicles shown.
+  const cf = useColumnFilters(data.rows, {
+    vehicleNo: { label: "Vehicle Registration", kind: "list", get: r => r.vehicleNo },
+    vehicleType: { label: "Vehicle Type", kind: "list", get: r => r.vehicleType },
+  });
+  const rows = cf.rows;
+  const t = cf.active ? sumRows(rows) : data.totals;
 
   // One figure at a time, straight from its cell; false puts the old value back.
   const saveNote = async (vehicleId: number, patch: { fuelRate?: string; maintenance?: string; consumption?: string }): Promise<boolean> => {
@@ -83,7 +103,7 @@ export default function MonthlyReport({ data, readOnly = false, canOpenCards = f
           letterhead: { ...reportLetterhead("", ""), date: period, issue: "01" },
           headers: HEADERS,
           rows: [
-            ...data.rows.map(r => [r.vehicleNo, r.vehicleType, r.opening ?? "", r.topup, r.consumption,
+            ...rows.map(r => [r.vehicleNo, r.vehicleType, r.opening ?? "", r.topup, r.consumption,
               r.fuelRate ?? "", r.litres ?? "", r.km || "", r.kmPerLitre ?? "", r.closing ?? "", r.maintenance ?? ""]),
             ["TOTAL", "", t.opening, t.topup, t.consumption, "", t.litres || "", t.km, "", t.closing, t.maintenance || ""],
           ],
@@ -111,21 +131,23 @@ export default function MonthlyReport({ data, readOnly = false, canOpenCards = f
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto", flexShrink: 0 }}>
           {nav}
           <button className="btn btn-print btn-xs" onClick={() => window.print()}>🖨 Print</button>
-          <button className="btn btn-primary btn-xs" onClick={exportXlsx} disabled={busy || !data.rows.length}>{busy ? "Exporting…" : "⬇ Excel"}</button>
+          <button className="btn btn-primary btn-xs" onClick={exportXlsx} disabled={busy || !rows.length}>{busy ? "Exporting…" : "⬇ Excel"}</button>
         </div>
       </div>
       {err && <p className="no-print" role="alert" style={{ color: "#DC2626", fontSize: 13 }}>{err}</p>}
 
+      {cf.chips}
+      {cf.modal}
       <div className="card fleet-scroll">
         <table className="fleet-month">
           <thead>
-            <tr>{HEADERS.map(h => <th key={h}>{h}</th>)}</tr>
+            <tr>{HEADERS.map(h => <th key={h}>{h}{h === "Vehicle Registration" ? <> {cf.head("vehicleNo")}</> : h === "Vehicle Type" ? <> {cf.head("vehicleType")}</> : null}</th>)}</tr>
           </thead>
           <tbody>
-            {data.rows.length === 0 && (
-              <tr><td colSpan={HEADERS.length} style={{ textAlign: "center", padding: 22, color: "var(--text3)" }}>No vehicles yet.</td></tr>
+            {rows.length === 0 && (
+              <tr><td colSpan={HEADERS.length} style={{ textAlign: "center", padding: 22, color: "var(--text3)" }}>{cf.active ? "No vehicle matches the column filters." : "No vehicles yet."}</td></tr>
             )}
-            {data.rows.map(r => (
+            {rows.map(r => (
               <tr key={`${r.vehicleId ?? "card"}-${r.vehicleNo}`}>
                 <td className="reg">{r.vehicleNo}</td>
                 <td className="type">{r.vehicleType}</td>
@@ -177,7 +199,7 @@ export default function MonthlyReport({ data, readOnly = false, canOpenCards = f
               </tr>
             ))}
           </tbody>
-          {data.rows.length > 0 && (
+          {rows.length > 0 && (
             <tfoot>
               <tr>
                 <td colSpan={2} style={{ textAlign: "center" }}>TOTAL</td>

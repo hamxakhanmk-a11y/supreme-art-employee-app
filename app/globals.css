@@ -1455,3 +1455,37 @@ a.od-line:hover { border-color: var(--brand); }
 /* Supplier Directory, By product: a product with several POs from a supplier — opens the list of them. */
 .sd-pos-btn { margin-left: 6px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--brand); font-size: 11px; font-weight: 700; line-height: 1.7; cursor: pointer; white-space: nowrap; }
 .sd-pos-btn:hover { border-color: var(--brand); }
+
+/* ---------- Column filters (components/ColumnFilter.tsx) ----------
+   The Tracker Sale Report's green ▼ beside a heading: always green so a column reads as filterable,
+   darker and bolder while its filter is on. Chips above the table list every filter that's on. */
+.cf-btn { background: none; border: none; cursor: pointer; padding: 0 0 0 3px; margin: 0; font-size: 11px; line-height: 1; vertical-align: middle; color: #22c55e; font-weight: 700; box-shadow: none; }
+.cf-btn:hover { color: #15803d; }
+.cf-btn.on { color: #166534; font-size: 13px; font-weight: 900; }
+.cf-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.cf-chips-label { font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: .04em; font-weight: 700; }
+.cf-chip { display: inline-flex; align-items: center; gap: 2px; background: #dcfce7; color: #166534; border: 1px solid #86efac; border-radius: 999px; padding: 1px 3px 1px 10px; font-size: 12px; font-weight: 600; max-width: 100%; }
+.cf-chip-text { background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+.cf-chip-x { background: none; border: none; color: #166534; font-size: 15px; font-weight: 800; line-height: 1; cursor: pointer; padding: 0 5px; border-radius: 999px; }
+.cf-chip-x:hover { background: #bbf7d0; }
+.cf-pop-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: flex-start; justify-content: center; padding: 70px 16px 16px; z-index: 80; }
+.cf-pop { background: var(--bg); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.25); width: min(420px, 100%); max-height: calc(100vh - 100px); display: flex; flex-direction: column; padding: 16px; text-transform: none; letter-spacing: 0; font-weight: 400; text-align: left; white-space: normal; }
+.cf-pop-title { font-size: 16px; font-weight: 800; margin: 0 0 10px; color: var(--text); }
+.cf-input { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; box-sizing: border-box; }
+.cf-list { margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 6px; overflow-y: auto; max-height: 48vh; }
+.cf-opt { display: flex; align-items: center; gap: 8px; padding: 5px 6px; font-size: 13px; border-radius: 5px; cursor: pointer; color: var(--text); overflow-wrap: anywhere; }
+.cf-opt:hover { background: #f0fdf4; }
+.cf-opt.on { background: #bbf7d0; }
+.cf-opt input { width: auto; margin: 0; flex-shrink: 0; }
+.cf-opt-all { font-weight: 700; border-bottom: 1px solid var(--border); border-radius: 0; margin-bottom: 4px; padding-bottom: 7px; }
+.cf-hit { color: #166534; }
+.cf-picked { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.cf-picked-label { width: 100%; font-size: 11px; font-weight: 700; color: #166534; }
+.cf-more { padding: 6px 8px; font-size: 11.5px; color: var(--text2); }
+.cf-none { color: #991b1b; font-size: 12.5px; padding: 8px 2px 0; }
+.cf-empty { color: var(--text3); font-size: 12.5px; font-style: italic; padding: 8px 2px; }
+.cf-pop-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+@media print { .cf-btn, .cf-chips, .cf-pop-bg { display: none !important; } }
+/* A filter bar for a list without a heading row (Expense report): each name with its ▼. */
+.cf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 8px; padding: 6px 10px; border: 1px dashed #86efac; border-radius: 9px; background: #f0fdf4; }
+.cf-bar-item { font-size: 12px; font-weight: 700; color: var(--text2); white-space: nowrap; }

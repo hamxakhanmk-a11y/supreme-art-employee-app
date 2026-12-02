@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { usePageState } from "@/lib/usePageState";
 import { useCanEdit } from "@/components/MeProvider";
+import { useColumnFilters } from "@/components/ColumnFilter";
 import { parseItems, fmtDate, poLineMoney, fmtMoney, poGrandTotal, poWholeDiscount, poDiscountInput, financialYear, normSupplier, docNoLabel, UNREGISTERED_YEAR_LIMIT, PO_DEFAULT_TERMS, PO_DEFAULT_TAX, type PoItem, type DemandItem } from "@/lib/procurement";
 
 interface Po {
@@ -288,7 +289,20 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
     ].filter(Boolean).join(" ").toLowerCase();
     return hay.includes(qs);
   });
-  const shown = [...found].sort(PO_SORTS[sort]);
+  const listed = [...found].sort(PO_SORTS[sort]);
+  // Green ▼ column filters (as the Tracker Sale Report): a tick list where values repeat, a search where they don't.
+  const cf = useColumnFilters(listed, {
+    poNo: { label: "PO #", kind: "search", get: p => `#${docNoLabel(p.poNo, p.registered)}` },
+    demandNo: { label: "Demand #", kind: "search", get: p => (p.demandNo ? `#${p.demandNo}` : "") },
+    grrCount: { label: "GRRs", kind: "list", get: p => String(p.grrs?.length ?? 0) },
+    date: { label: "Date", kind: "search", get: p => fmtDate(p.date) },
+    supplier: { label: "Supplier", kind: "list", get: p => p.supplierName },
+    delivery: { label: "Delivery", kind: "search", get: p => fmtDate(p.expectedDate) },
+    tax: { label: "Tax status", kind: "list", get: p => (p.registered === true ? "Registered" : p.registered === false ? "Unregistered" : "") },
+    status: { label: "Status", kind: "list", get: p => (p.status === "closed" ? "Closed" : p.receivedAt ? "Received" : "Pending") },
+    grr: { label: "GRR", kind: "search", get: p => (p.grrs ?? []).map(g => `#${g.label}`) },
+  });
+  const shown = cf.rows;
 
 
   return (
@@ -511,14 +525,16 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
         </div>
       )}
 
+      {cf.chips}
+      {cf.modal}
       <div className="card fit-card">
         <table>
           <thead>
-            <tr><th>PO #</th><th>Demand #</th><th title="How many GRRs were made against the PO">GRRs</th><th>Date</th><th>Supplier</th><th>Delivery</th><th className="num">Items</th><th>Tax status</th><th>Status</th><th>GRR</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr>
+            <tr><th>PO # {cf.head("poNo")}</th><th>Demand # {cf.head("demandNo")}</th><th title="How many GRRs were made against the PO">GRRs {cf.head("grrCount")}</th><th>Date {cf.head("date")}</th><th>Supplier {cf.head("supplier")}</th><th>Delivery {cf.head("delivery")}</th><th className="num">Items</th><th>Tax status {cf.head("tax")}</th><th>Status {cf.head("status")}</th><th>GRR {cf.head("grr")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr>
           </thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{qs ? "No purchase orders match your search." : recvTab === "pending" ? "Nothing pending — every PO here is received." : recvTab === "received" ? "No PO marked received yet." : recvTab === "nogrr" ? "Every received PO has its GRR." : `No purchase orders${taxFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
+              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No purchase orders match the column filters." : qs ? "No purchase orders match your search." : recvTab === "pending" ? "Nothing pending — every PO here is received." : recvTab === "received" ? "No PO marked received yet." : recvTab === "nogrr" ? "Every received PO has its GRR." : `No purchase orders${taxFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
             ) : shown.map(p => (
               <tr
                 key={p.id}

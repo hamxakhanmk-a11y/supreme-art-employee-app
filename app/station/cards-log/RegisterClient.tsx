@@ -12,6 +12,7 @@ import { downloadRegisterXlsx } from "@/lib/xlsx";
 import type { PsoRow } from "@/lib/fleetServer";
 import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
 import { matchesQuery, cmpText } from "@/lib/listTools";
+import { useColumnFilters } from "@/components/ColumnFilter";
 
 type RegSort = "collected" | "collectedDesc" | "entered" | "enteredDesc" | "driver" | "vehicle" | "card" | "amount" | "pending";
 const SORT_OPTIONS: SortOption<RegSort>[] = [
@@ -77,7 +78,7 @@ export default function RegisterClient({
   const [sortSaved, setSort] = usePageState<RegSort>("logbook.sort.v2", "collected");
   const sort: RegSort = SORT_OPTIONS.some(o => o.value === sortSaved) ? sortSaved : "collected";
 
-  const shown = useMemo(() => {
+  const listed = useMemo(() => {
     const found = rows.filter(r => matchesQuery(search, [r.sn, r.driver, r.vehicleNo, r.notes, r.slipNo]));
     // "collected" is the order the server sends (oldest first); the rest re-order a copy.
     const collectedKey = (r: PsoRow) => `${r.collectedDate} ${r.collectedTime}`;
@@ -95,6 +96,19 @@ export default function RegisterClient({
     };
     return sort === "collected" ? found : [...found].sort(cmp[sort]);
   }, [rows, search, sort]);
+
+  // Green ▼ column filters (as the Tracker Sale Report): a tick list where values repeat (driver, vehicle,
+  // card), a search where they don't (dates, notes). Entries, fuel total, Print and Excel follow them.
+  const cf = useColumnFilters(listed, {
+    driver: { label: "Driver Name", kind: "list", get: r => (r.driver === "—" ? "" : r.driver) },
+    vehicle: { label: "Veh No.", kind: "list", get: r => (r.vehicleNo === "—" ? "" : r.vehicleNo) },
+    collected: { label: "Collection Date", kind: "search", get: r => fmt(r.collectedDate) },
+    submitted: { label: "Date submitted", kind: "search", get: r => (r.submittedDate ? fmt(r.submittedDate) : "pending") },
+    entered: { label: "Entered", kind: "search", get: r => fmt(r.enteredDate) },
+    card: { label: "Card", kind: "list", get: r => r.sn },
+    notes: { label: "Notes", kind: "search", get: r => r.notes },
+  });
+  const shown = cf.rows;
 
   const totalAmount = shown.reduce((s, r) => s + (r.amount ?? 0), 0);
 
@@ -190,22 +204,24 @@ export default function RegisterClient({
         </div>
       )}
 
+      {cf.chips}
+      {cf.modal}
       <ScrollBox>
         <table className="fit-book">
           <thead>
             <tr>
-              <th>Sr</th><th>Driver Name</th><th>Veh No.</th>
-              <th>Collection Date</th><th>Time</th>
-              <th>Date submitted</th><th>Time</th>
-              <th title="When the record was typed into the system">Entered</th>
-              <th>Card / Slip</th><th className="num">Fuel (PKR)</th><th>Notes</th>
+              <th>Sr</th><th>Driver Name {cf.head("driver")}</th><th>Veh No. {cf.head("vehicle")}</th>
+              <th>Collection Date {cf.head("collected")}</th><th>Time</th>
+              <th>Date submitted {cf.head("submitted")}</th><th>Time</th>
+              <th title="When the record was typed into the system">Entered {cf.head("entered")}</th>
+              <th>Card / Slip {cf.head("card")}</th><th className="num">Fuel (PKR)</th><th>Notes {cf.head("notes")}</th>
               {!readOnly && <th className="no-print" style={{ width: 70 }}>Actions</th>}
             </tr>
           </thead>
           <tbody>
             {shown.length === 0 && (
               <tr><td colSpan={cols} style={{ color: "var(--text3)", padding: 22, textAlign: "center" }}>
-                No entries in this range.
+                {cf.active ? "No entries match the column filters." : "No entries in this range."}
               </td></tr>
             )}
             {shown.map((r, i) => (

@@ -7,7 +7,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { usePageState } from "@/lib/usePageState";
 import { useCanEdit } from "@/components/MeProvider";
-import QcBadge from "@/components/procurement/QcBadge";
+import QcBadge, { qcText } from "@/components/procurement/QcBadge";
+import { useColumnFilters } from "@/components/ColumnFilter";
 import { parseItems, fmtDate, docNoLabel, parseInspection, qtyDifference, INSPECTION_RESULTS, checklistLabels, CATEGORY_VALUES, withValueCategories, type GrnItem, type GrnInspection, type InspectionPoint, type GrrChecklist } from "@/lib/procurement";
 import ChecklistSettings from "./ChecklistSettings";
 
@@ -188,7 +189,20 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
     ].filter(Boolean).join(" ").toLowerCase();
     return hay.includes(qs);
   });
-  const shown = [...found].sort(GRN_SORTS[sort]);
+  const listed = [...found].sort(GRN_SORTS[sort]);
+  // Green ▼ column filters (as the Tracker Sale Report): a tick list where values repeat, a search where they don't.
+  const cf = useColumnFilters(listed, {
+    gatePass: { label: "Gate Pass No", kind: "search", get: g => g.gatePassNo },
+    grnNo: { label: "GRR #", kind: "search", get: g => `#${docNoLabel(g.grnNo, g.registered)}` },
+    invNo: { label: "Inv No", kind: "search", get: g => (g.invNo && g.invNo.trim() ? g.invNo : "Pending") },
+    dcNo: { label: "DC No", kind: "search", get: g => g.dcNo },
+    poNo: { label: "PO #", kind: "search", get: g => (g.poNo != null ? `#${docNoLabel(g.poNo, g.registered)}` : "") },
+    date: { label: "Date", kind: "search", get: g => fmtDate(g.date) },
+    qc: { label: "QC", kind: "list", get: g => qcText(parseInspection(g.inspection).result) },
+    category: { label: "Category", kind: "list", get: g => checklistLabels(checklist, parseInspection(g.inspection).categories).split(", ").filter(Boolean) },
+    grammage: { label: "Grammage", kind: "search", get: g => parseInspection(g.inspection).grammage },
+  });
+  const shown = cf.rows;
 
   return (
     <div className="fade-up">
@@ -383,12 +397,14 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
         </div>
       )}
 
+      {cf.chips}
+      {cf.modal}
       <div className="card fit-card">
         <table>
-          <thead><tr><th>Gate Pass No</th><th>GRR #</th><th>Inv No</th><th>DC No</th><th>PO #</th><th>Date</th><th className="num">Items</th><th style={{ textAlign: "center" }}>QC</th><th>Category</th><th>Grammage</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr></thead>
+          <thead><tr><th>Gate Pass No {cf.head("gatePass")}</th><th>GRR # {cf.head("grnNo")}</th><th>Inv No {cf.head("invNo")}</th><th>DC No {cf.head("dcNo")}</th><th>PO # {cf.head("poNo")}</th><th>Date {cf.head("date")}</th><th className="num">Items</th><th style={{ textAlign: "center" }}>QC {cf.head("qc")}</th><th>Category {cf.head("category")}</th><th>Grammage {cf.head("grammage")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr></thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{qs ? "No GRRs match your search." : invFilter === "pending" ? "No GRRs pending an invoice." : invFilter === "final" ? "No finalised GRRs yet." : `No GRRs${listFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
+              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No GRRs match the column filters." : qs ? "No GRRs match your search." : invFilter === "pending" ? "No GRRs pending an invoice." : invFilter === "final" ? "No finalised GRRs yet." : `No GRRs${listFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
             ) : shown.map(g => (
               <tr
                 key={g.id}

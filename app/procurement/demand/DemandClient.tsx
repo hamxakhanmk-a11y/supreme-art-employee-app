@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { usePageState } from "@/lib/usePageState";
 import { useCanEdit } from "@/components/MeProvider";
+import { useColumnFilters } from "@/components/ColumnFilter";
 import { parseItems, fmtDate, DEPARTMENTS, type DemandItem } from "@/lib/procurement";
 
 interface Demand {
@@ -132,7 +133,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
 
   // Search across number, people, department and every line item (material,
   // required-for, remarks).
-  const shown = useMemo(() => {
+  const listed = useMemo(() => {
     const s = q.trim().toLowerCase();
     const inTab = datedRows.filter(d => poTab === "all" ? true : poTab === "nopo" ? waiting(d) : poTab === "po" ? hasPo(d) : isCancelled(d));
     const found = !s ? inTab : inTab.filter(d => {
@@ -145,6 +146,19 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
     });
     return [...found].sort(DEMAND_SORTS[sort]);
   }, [datedRows, q, sort, poTab]);
+
+  // Green ▼ column filters (as the Tracker Sale Report): a tick list where values repeat, a search where they don't.
+  const cf = useColumnFilters(listed, {
+    demandNo: { label: "Demand #", kind: "search", get: d => `#${d.demandNo}` },
+    pos: { label: "POs", kind: "list", get: d => String(d.pos?.length ?? 0) },
+    date: { label: "Date", kind: "search", get: d => fmtDate(d.date) },
+    requiredBy: { label: "Required by", kind: "search", get: d => fmtDate(d.requiredBy) },
+    demandBy: { label: "Demand by", kind: "list", get: d => d.demandBy },
+    department: { label: "Department", kind: "list", get: d => d.department },
+    status: { label: "Status", kind: "list", get: d => d.status ? d.status[0].toUpperCase() + d.status.slice(1) : "" },
+    po: { label: "PO", kind: "search", get: d => (d.pos ?? []).map(p => `#${p.label}`) },
+  });
+  const shown = cf.rows;
 
   return (
     <div className="fade-up">
@@ -191,17 +205,19 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
         </div>
       )}
 
+      {cf.chips}
+      {cf.modal}
       <div className="card fit-card">
         <table>
           <thead>
             <tr>
-              <th>Demand #</th><th title="How many POs were made against the demand">POs</th><th>Date</th><th>Required by</th><th>Demand by</th>
-              <th>Department</th><th className="num">Items</th><th>Status</th><th>PO</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th>
+              <th>Demand # {cf.head("demandNo")}</th><th title="How many POs were made against the demand">POs {cf.head("pos")}</th><th>Date {cf.head("date")}</th><th>Required by {cf.head("requiredBy")}</th><th>Demand by {cf.head("demandBy")}</th>
+              <th>Department {cf.head("department")}</th><th className="num">Items</th><th>Status {cf.head("status")}</th><th>PO {cf.head("po")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{q.trim() ? "No demands match your search." : poTab === "nopo" ? "Every demand here has a PO." : poTab === "po" ? "No PO made against a demand yet." : poTab === "cancelled" ? "No cancelled demands." : "No demands yet."}</td></tr>
+              <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No demands match the column filters." : q.trim() ? "No demands match your search." : poTab === "nopo" ? "Every demand here has a PO." : poTab === "po" ? "No PO made against a demand yet." : poTab === "cancelled" ? "No cancelled demands." : "No demands yet."}</td></tr>
             ) : shown.map(d => (
               <tr
                 key={d.id}

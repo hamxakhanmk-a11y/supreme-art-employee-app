@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { usePageState } from "@/lib/usePageState";
 import { fmtDate, type InspectionResult } from "@/lib/procurement";
 import QcBadge, { qcText } from "@/components/procurement/QcBadge";
+import { useColumnFilters } from "@/components/ColumnFilter";
 import { downloadWorkbookXlsx } from "@/lib/xlsx";
 import { StatChip } from "@/components/ReportExportControls";
 import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
@@ -93,7 +94,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
     [rows],
   );
 
-  const shown = useMemo(() => rows.filter(r => {
+  const listed = useMemo(() => rows.filter(r => {
     if (filter === "invoice" ? !invoicePending(r) : filter !== "all" && r.status !== filter) return false;
     if (supplierFilter && r.supplier !== supplierFilter) return false;
     const s = q.trim().toLowerCase();
@@ -101,6 +102,20 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
     const grrHay = r.grns.map(g => `${g.label} ${g.gatePass} ${g.invNo} ${g.dcNo} ${qcText(g.qc)}${g.invoicePending ? " invoice pending" : ""}`).join(" ");
     return `${r.description} ${r.supplier} ${r.demandNo} ${r.poNo} ${grrHay} ${r.cancelNote ?? ""}`.toLowerCase().includes(s);
   }).sort(SORTS[sort]), [rows, filter, supplierFilter, q, sort]);
+  // Green ▼ column filters (as the Tracker Sale Report): a tick list where values repeat, a search where they don't.
+  const cf = useColumnFilters(listed, {
+    description: { label: "Description", kind: "search", get: r => r.description },
+    supplier: { label: "Supplier", kind: "list", get: r => r.supplier },
+    demandNo: { label: "Demand #", kind: "search", get: r => (r.demandNo ? `#${r.demandNo}` : "") },
+    poNo: { label: "PO #", kind: "search", get: r => (r.poNo ? `#${r.poNo}` : r.status === "nopo" ? "No PO" : r.status === "cancelled" ? "Cancelled" : "") },
+    grr: { label: "GRR #", kind: "search", get: r => (r.grns.length ? r.grns.map(g => `#${g.label}`) : r.poId != null ? "No GRR" : "") },
+    gatePass: { label: "Gate Pass No", kind: "search", get: r => r.grns.map(g => g.gatePass) },
+    invNo: { label: "Invoice No", kind: "search", get: r => r.grns.map(g => (g.invoicePending ? "Pending" : g.invNo)) },
+    dcNo: { label: "DC No", kind: "search", get: r => r.grns.map(g => g.dcNo) },
+    qc: { label: "QC", kind: "list", get: r => r.grns.map(g => qcText(g.qc)) },
+    status: { label: "Status", kind: "list", get: r => STATUS_META[r.status].label },
+  });
+  const shown = cf.rows;
 
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
@@ -190,18 +205,20 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
       </div>
 
       {exportError && <p className="no-print" role="alert">{exportError}</p>}
+      {cf.chips}
+      {cf.modal}
       <div className="card master-table" style={{ WebkitOverflowScrolling: "touch" }}>
         <table>
           <thead>
             <tr>
-              <th>Description</th><th>Supplier</th>
-              <th>Demand #</th><th>PO #</th><th>GRR #</th><th>Gate Pass No</th><th>Invoice No</th><th>DC No</th><th>QC</th><th>Status</th>
+              <th>Description {cf.head("description")}</th><th>Supplier {cf.head("supplier")}</th>
+              <th>Demand # {cf.head("demandNo")}</th><th>PO # {cf.head("poNo")}</th><th>GRR # {cf.head("grr")}</th><th>Gate Pass No {cf.head("gatePass")}</th><th>Invoice No {cf.head("invNo")}</th><th>DC No {cf.head("dcNo")}</th><th>QC {cf.head("qc")}</th><th>Status {cf.head("status")}</th>
             </tr>
           </thead>
           <tbody>
             {shown.length === 0 ? (
               <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--text3)", fontSize: 13 }}>
-                {q.trim() || filter !== "all" || supplierFilter ? "No items match this filter." : "No demands, POs or GRRs in this range."}
+                {cf.active || q.trim() || filter !== "all" || supplierFilter ? "No items match this filter." : "No demands, POs or GRRs in this range."}
               </td></tr>
             ) : shown.map((r, i) => {
               const st = STATUS_META[r.status];

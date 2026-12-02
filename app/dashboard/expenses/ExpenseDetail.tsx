@@ -1,7 +1,8 @@
 "use client";
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import type { ExpenseSummary, SkippedLine } from "@/lib/expenses";
+import type { ExpenseSummary, SkippedLine, ExpenseLine, CategoryTotal } from "@/lib/expenses";
+import { useColumnFilters } from "@/components/ColumnFilter";
 import { pkr, dmy, rangeLabel } from "../format";
 
 const SOURCE_LABEL = { purchase: "Purchase", procurement: "Procurement" } as const;
@@ -14,7 +15,30 @@ export default function ExpenseDetail({ summary }: { summary: ExpenseSummary }) 
     for (const s of summary.skipped) m.set(s.reason, [...(m.get(s.reason) ?? []), s]);
     return [...m.entries()].sort((a, b) => b[1].length - a[1].length);
   }, [summary.skipped]);
-  const max = summary.categories[0]?.total || 0;
+  // Green ▼ filters on the lines (as the Tracker Sale Report's column filters): a tick list where values
+  // repeat (category, source, supplier), a search where they don't (description, document, PO, date). With
+  // a filter on, each category adds up only its matching lines; the tiles above keep the whole period.
+  const allLines = useMemo(() => summary.categories.flatMap(c => c.lines), [summary.categories]);
+  const cf = useColumnFilters(allLines, {
+    category: { label: "Category", kind: "list", get: (l: ExpenseLine) => l.category },
+    source: { label: "Source", kind: "list", get: (l: ExpenseLine) => SOURCE_LABEL[l.source] },
+    supplier: { label: "Supplier", kind: "list", get: (l: ExpenseLine) => l.supplier },
+    description: { label: "Description", kind: "search", get: (l: ExpenseLine) => l.description },
+    ref: { label: "Document", kind: "search", get: (l: ExpenseLine) => [l.ref, l.po] },
+    date: { label: "Date", kind: "search", get: (l: ExpenseLine) => dmy(l.date) },
+  });
+  const categories: CategoryTotal[] = useMemo(() => {
+    if (!cf.active) return summary.categories;
+    const by = new Map<string, CategoryTotal>();
+    for (const l of cf.rows) {
+      const c = by.get(l.category) ?? { category: l.category, purchase: 0, procurement: 0, total: 0, lines: [] };
+      c[l.source] += l.amount; c.total += l.amount; c.lines.push(l);
+      by.set(l.category, c);
+    }
+    return [...by.values()].sort((a, b) => b.total - a.total);
+  }, [cf.active, cf.rows, summary.categories]);
+  const shownTotal = categories.reduce((s, c) => s + c.total, 0);
+  const max = categories[0]?.total || 0;
 
   return (
     <>
@@ -42,13 +66,23 @@ export default function ExpenseDetail({ summary }: { summary: ExpenseSummary }) 
       <section className="card od-section">
         <div className="od-section-head">
           <div>
-            <div className="od-section-title">By category <span className="od-count">{summary.categories.length}</span></div>
-            <div className="od-section-sub">Tap a category to see every line in it.</div>
+            <div className="od-section-title">By category <span className="od-count">{categories.length}</span></div>
+            <div className="od-section-sub">Tap a category to see every line in it.{cf.active && <> Filtered: <b>PKR {pkr(shownTotal)}</b> of {pkr(summary.total)}, {cf.rows.length} of {allLines.length} lines.</>}</div>
           </div>
         </div>
-        {summary.categories.length === 0 ? <div className="od-empty">No expense in this period.</div> : (
+        {allLines.length > 0 && (
+          <div className="cf-bar no-print">
+            <span className="cf-chips-label">Filter lines:</span>
+            {(["category", "source", "supplier", "description", "ref", "date"] as const).map(k => (
+              <span key={k} className="cf-bar-item">{({ category: "Category", source: "Source", supplier: "Supplier", description: "Description", ref: "Document", date: "Date" })[k]}{cf.head(k)}</span>
+            ))}
+          </div>
+        )}
+        {cf.chips}
+        {cf.modal}
+        {categories.length === 0 ? <div className="od-empty">{cf.active ? "No line matches the filters." : "No expense in this period."}</div> : (
           <div className="od-cats">
-            {summary.categories.map(c => {
+            {categories.map(c => {
               const isOpen = open === c.category;
               return (
                 <div key={c.category} className={`od-cat ${isOpen ? "open" : ""}`}>
@@ -61,7 +95,7 @@ export default function ExpenseDetail({ summary }: { summary: ExpenseSummary }) 
                     <div className="od-cat-split">
                       {c.purchase !== 0 && <span>Purchase {pkr(c.purchase)}</span>}
                       {c.procurement !== 0 && <span>Procurement {pkr(c.procurement)}</span>}
-                      <span>{summary.total > 0 ? ((c.total / summary.total) * 100).toFixed(1) : "0.0"}%</span>
+                      <span>{shownTotal > 0 ? ((c.total / shownTotal) * 100).toFixed(1) : "0.0"}%</span>
                       <span>{c.lines.length} line{c.lines.length === 1 ? "" : "s"} {isOpen ? "▴" : "▾"}</span>
                     </div>
                   </button>

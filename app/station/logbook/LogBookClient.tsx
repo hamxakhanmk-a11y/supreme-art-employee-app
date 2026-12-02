@@ -9,6 +9,7 @@ import StatChip from "../StatChip";
 import { downloadRegisterXlsx } from "@/lib/xlsx";
 import type { LogBookTrip, LogBookFuel } from "@/lib/fleetServer";
 import type { Person } from "../VehicleTripForms";
+import { useColumnFilters } from "@/components/ColumnFilter";
 
 type VehicleRow = { id: number; vehicleNo: string; name: string | null; active: boolean };
 type Totals = { km: number; litres: number; cost: number; average: number | null; openTrips: number };
@@ -43,7 +44,7 @@ function monthLabel(month: string) {
 }
 
 export default function LogBookClient({
-  vehicles, people, vehicleId, month, trips, fuel, totals, readOnly, canDelete, onAddVehicle, filtersInHead = false,
+  vehicles, people, vehicleId, month, trips: allTrips, fuel, totals: allTotals, readOnly, canDelete, onAddVehicle, filtersInHead = false,
 }: {
   vehicles: VehicleRow[]; people: Person[]; vehicleId: number; month: string;
   trips: LogBookTrip[]; fuel: LogBookFuel[]; totals: Totals; readOnly: boolean; canDelete: boolean;
@@ -54,6 +55,20 @@ export default function LogBookClient({
 }) {
   const router = useRouter();
   const params = useSearchParams();
+  // Green ▼ column filters (as the Tracker Sale Report): a tick list where values repeat (purpose, driver /
+  // officer), a search where they don't (date, journey, remarks). With a filter on, the trips, km and
+  // "still out" figures count only the trips shown.
+  const cf = useColumnFilters(allTrips, {
+    date: { label: "Date", kind: "search", get: t => bookDate(t.date) },
+    journey: { label: "Details of Journey", kind: "search", get: t => t.destination },
+    purpose: { label: "Purpose", kind: "list", get: t => t.purpose },
+    people: { label: "Driver / Officer", kind: "list", get: t => [t.driver, ...ridingWith(t)] },
+    remarks: { label: "Remarks", kind: "search", get: t => t.remarks },
+  });
+  const trips = cf.rows;
+  const totals = cf.active
+    ? { ...allTotals, km: trips.reduce((s, t) => s + (t.kmCovered ?? 0), 0), openTrips: trips.filter(t => t.inAt === null).length }
+    : allTotals;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   // An open trip's return time and closing reading, held until both are in:
@@ -184,19 +199,21 @@ export default function LogBookClient({
             </div>
           </div>
 
+          {cf.chips}
+          {cf.modal}
           <ScrollBox>
             <table className="fit-book">
               <thead>
                 <tr>
-                  <th rowSpan={2}>Date</th>
+                  <th rowSpan={2}>Date {cf.head("date")}</th>
                   <th colSpan={2} style={{ textAlign: "center" }}>Time</th>
-                  <th rowSpan={2}>Details of Journey</th>
-                  <th rowSpan={2}>Purpose</th>
-                  <th rowSpan={2}>Driver / Officer</th>
+                  <th rowSpan={2}>Details of Journey {cf.head("journey")}</th>
+                  <th rowSpan={2}>Purpose {cf.head("purpose")}</th>
+                  <th rowSpan={2}>Driver / Officer {cf.head("people")}</th>
                   <th colSpan={2} style={{ textAlign: "center" }}>Meter Reading</th>
                   <th rowSpan={2} className="num">K.M.</th>
                   <th rowSpan={2}>Signature</th>
-                  <th rowSpan={2}>Remarks</th>
+                  <th rowSpan={2}>Remarks {cf.head("remarks")}</th>
                   {!readOnly && <th rowSpan={2} className="no-print" style={{ width: 70 }}>Actions</th>}
                 </tr>
                 <tr>
@@ -209,7 +226,7 @@ export default function LogBookClient({
               <tbody>
                 {trips.length === 0 && (
                   <tr><td colSpan={colCount + 1} style={{ color: "var(--text3)", padding: 22, textAlign: "center" }}>
-                    Nothing recorded for {monthLabel(month)}.
+                    {cf.active ? "No trip matches the column filters." : <>Nothing recorded for {monthLabel(month)}.</>}
                   </td></tr>
                 )}
 
