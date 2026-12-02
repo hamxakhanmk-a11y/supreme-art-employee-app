@@ -288,6 +288,9 @@ export type PsoRow = {
   collectedTime: string;
   submittedDate: string | null;
   submittedTime: string;
+  /** When the record was typed into the system, Karachi time: "YYYY-MM-DD" and "HH:MM". */
+  enteredDate: string;
+  enteredTime: string;
   amount: number | null;
   litres: number | null;
   rate: number | null;
@@ -312,6 +315,8 @@ export async function psoRegister(from: string, to: string, opts: { by?: "collec
            COALESCE(NULLIF(TRIM(e.first_name || ' ' || e.last_name), ''), NULLIF(TRIM(i.driver_name), ''), '—') AS driver,
            i.collected_date::text AS "collectedDate", COALESCE(i.collected_time, '') AS "collectedTime",
            i.submitted_date::text AS "submittedDate", COALESCE(i.submitted_time, '') AS "submittedTime",
+           to_char(i.created_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD') AS "enteredDate",
+           to_char(i.created_at AT TIME ZONE 'Asia/Karachi', 'HH24:MI') AS "enteredTime",
            i.amount, i.litres, i.rate, COALESCE(i.slip_no, '') AS "slipNo",
            COALESCE(i.notes, '') AS notes
     FROM pso_card_issues i
@@ -319,7 +324,8 @@ export async function psoRegister(from: string, to: string, opts: { by?: "collec
     LEFT JOIN vehicles v ON v.id = i.vehicle_id
     LEFT JOIN employees e ON e.id = i.driver_id
     WHERE ${day} BETWEEN ${from}::date AND ${to}::date ${cards}
-    ORDER BY i.collected_date DESC, i.id DESC
+    -- Oldest first, as the paper register is written: by collection date and time, then as entered.
+    ORDER BY i.collected_date ASC, COALESCE(i.collected_time, '') ASC, i.id ASC
   `);
   const rows: any[] = (res as any).rows ?? (res as any);
   return rows.map(r => ({

@@ -13,9 +13,12 @@ import type { PsoRow } from "@/lib/fleetServer";
 import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
 import { matchesQuery, cmpText } from "@/lib/listTools";
 
-type RegSort = "listed" | "driver" | "vehicle" | "card" | "amount" | "pending";
+type RegSort = "collected" | "collectedDesc" | "entered" | "enteredDesc" | "driver" | "vehicle" | "card" | "amount" | "pending";
 const SORT_OPTIONS: SortOption<RegSort>[] = [
-  { value: "listed", label: "Collection date (as listed)" },
+  { value: "collected", label: "Collection date (oldest first)" },
+  { value: "collectedDesc", label: "Collection date (newest first)" },
+  { value: "entered", label: "Date entered (oldest first)" },
+  { value: "enteredDesc", label: "Date entered (newest first)" },
   { value: "driver", label: "Driver (A–Z)" },
   { value: "vehicle", label: "Vehicle" },
   { value: "card", label: "Card SN" },
@@ -36,6 +39,13 @@ function fmt(d: string | null) {
   if (!d) return "";
   const [y, m, day] = d.split("-");
   return `${day}/${m}/${y.slice(2)}`;
+}
+// "14:05" → "02:05 PM", as the time cells show it.
+function fmtTime(t: string) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(t || "");
+  if (!m) return "";
+  const h = Number(m[1]);
+  return `${String(h % 12 || 12).padStart(2, "0")}:${m[2]} ${h < 12 ? "AM" : "PM"}`;
 }
 const rupees = (n: number | null) => (n === null ? "" : `Rs ${n.toLocaleString("en-PK")}`);
 
@@ -63,20 +73,27 @@ export default function RegisterClient({
     router.push(`/station/pso?${p.toString()}`, { scroll: false });
   };
 
-  const [sort, setSort] = usePageState<RegSort>("logbook.sort", "listed");
+  // A new key: the old one may still hold "listed" from before the date sorts.
+  const [sortSaved, setSort] = usePageState<RegSort>("logbook.sort.v2", "collected");
+  const sort: RegSort = SORT_OPTIONS.some(o => o.value === sortSaved) ? sortSaved : "collected";
 
   const shown = useMemo(() => {
     const found = rows.filter(r => matchesQuery(search, [r.sn, r.driver, r.vehicleNo, r.notes, r.slipNo]));
-    // "listed" is the order the server sends; the rest re-order a copy.
+    // "collected" is the order the server sends (oldest first); the rest re-order a copy.
+    const collectedKey = (r: PsoRow) => `${r.collectedDate} ${r.collectedTime}`;
+    const enteredKey = (r: PsoRow) => `${r.enteredDate} ${r.enteredTime}`;
     const cmp: Record<RegSort, (a: PsoRow, b: PsoRow) => number> = {
-      listed: () => 0,
+      collected: () => 0,
+      collectedDesc: (a, b) => cmpText(collectedKey(b), collectedKey(a)) || b.id - a.id,
+      entered: (a, b) => cmpText(enteredKey(a), enteredKey(b)) || a.id - b.id,
+      enteredDesc: (a, b) => cmpText(enteredKey(b), enteredKey(a)) || b.id - a.id,
       driver: (a, b) => cmpText(a.driver, b.driver),
       vehicle: (a, b) => cmpText(a.vehicleNo, b.vehicleNo),
       card: (a, b) => cmpText(a.sn, b.sn),
       amount: (a, b) => (b.amount ?? 0) - (a.amount ?? 0),
       pending: (a, b) => Number(!!a.submittedDate) - Number(!!b.submittedDate),
     };
-    return sort === "listed" ? found : [...found].sort(cmp[sort]);
+    return sort === "collected" ? found : [...found].sort(cmp[sort]);
   }, [rows, search, sort]);
 
   const totalAmount = shown.reduce((s, r) => s + (r.amount ?? 0), 0);
@@ -116,16 +133,16 @@ export default function RegisterClient({
       filename: `pso-card-register-${from}-to-${to}.xlsx`,
       sheetName: "PSO Cards",
       title: `PSO Card Register — ${fmt(from)} to ${fmt(to)}`,
-      headers: ["Sr No", "Driver Name", "Veh No.", "Collection Date", "Collection Time", "Date submitted", "Time submitted", "Card SN", "Slip No.", "Fuel (PKR)", "Notes"],
-      colWidths: [7, 24, 12, 15, 14, 15, 14, 16, 14, 13, 26],
+      headers: ["Sr No", "Driver Name", "Veh No.", "Collection Date", "Collection Time", "Date submitted", "Time submitted", "Date entered", "Time entered", "Card SN", "Slip No.", "Fuel (PKR)", "Notes"],
+      colWidths: [7, 24, 12, 15, 14, 15, 14, 14, 12, 16, 14, 13, 26],
       rows: shown.map((r, i) => [
         i + 1, r.driver, r.vehicleNo, fmt(r.collectedDate), r.collectedTime,
-        fmt(r.submittedDate), r.submittedTime, r.sn, r.slipNo, r.amount ?? "", r.notes,
+        fmt(r.submittedDate), r.submittedTime, fmt(r.enteredDate), r.enteredTime, r.sn, r.slipNo, r.amount ?? "", r.notes,
       ]),
     });
   };
 
-  const cols = readOnly ? 10 : 11;
+  const cols = readOnly ? 11 : 12;
 
   return (
     <div className="fade-up">
@@ -180,6 +197,7 @@ export default function RegisterClient({
               <th>Sr</th><th>Driver Name</th><th>Veh No.</th>
               <th>Collection Date</th><th>Time</th>
               <th>Date submitted</th><th>Time</th>
+              <th title="When the record was typed into the system">Entered</th>
               <th>Card / Slip</th><th className="num">Fuel (PKR)</th><th>Notes</th>
               {!readOnly && <th className="no-print" style={{ width: 70 }}>Actions</th>}
             </tr>
@@ -232,6 +250,11 @@ export default function RegisterClient({
                   <EditCell type="time" value={r.submittedTime} minWidth={84} readOnly={readOnly || !r.submittedDate}
                     onSave={v => saveRecord(r.id, { submittedTime: v })} />
                 </td>
+                <td style={{ whiteSpace: "nowrap", color: "var(--text2)", fontSize: 12.5 }}
+                  title="When the record was typed into the system — set by the system, can't be changed">
+                  <div>{fmt(r.enteredDate)}</div>
+                  <div style={{ color: "var(--text3)" }}>{fmtTime(r.enteredTime)}</div>
+                </td>
                 <td>
                   <div style={{ fontFamily: "monospace", paddingLeft: readOnly ? 0 : 6 }}>{r.sn}</div>
                   <EditCell value={r.slipNo} minWidth={80} readOnly={readOnly} placeholder="slip no."
@@ -261,7 +284,7 @@ export default function RegisterClient({
           {shown.length > 0 && (
             <tfoot>
               <tr style={{ fontWeight: 700 }}>
-                <td colSpan={8} style={{ textAlign: "right" }}>Total</td>
+                <td colSpan={9} style={{ textAlign: "right" }}>Total</td>
                 <td className="num">{totalAmount.toLocaleString("en-PK")}</td>
                 <td colSpan={readOnly ? 1 : 2} />
               </tr>
