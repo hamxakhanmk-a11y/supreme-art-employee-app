@@ -488,7 +488,10 @@ export const demands = pgTable("demands", {
   approvedBy: varchar("approved_by", { length: 120 }),
   sectionIncharge: varchar("section_incharge", { length: 120 }),
   items: text("items").notNull().default("[]"),      // [{srNo,material,requiredFor,quantity,remarks}]
-  status: varchar("status", { length: 20 }).notNull().default("open"), // open | ordered | closed
+  status: varchar("status", { length: 20 }).notNull().default("open"), // open | ordered | closed | cancelled
+  cancelledAt: date("cancelled_at"),                 // Demand tab → Cancel (only while no PO is made)
+  cancelledBy: varchar("cancelled_by", { length: 120 }),
+  cancelReason: text("cancel_reason"),
   createdByUserId: integer("created_by_user_id"),
   createdByName: varchar("created_by_name", { length: 120 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),

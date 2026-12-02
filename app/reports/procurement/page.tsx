@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { purchaseOrders, grns, demands } from "@/lib/schema";
 import {
-  ensureProcurementTables, parseItems, computePoReceipts, docNoLabel, parseInspection, posByDemand, grrInvoicePending,
+  ensureProcurementTables, parseItems, computePoReceipts, docNoLabel, parseInspection, posByDemand, grrInvoicePending, fmtDate,
   type PoItem, type GrnItem, type DemandItem,
 } from "@/lib/procurement";
 import ProcurementReportClient, { type MasterRow, type GrrRef } from "./ProcurementReportClient";
@@ -96,12 +96,14 @@ export default async function ProcurementReportPage({ searchParams }: { searchPa
     });
   }
 
-  // Demands in the range that no PO was made against: one row per item, "No PO".
+  // Demands in the range that no PO was made against: one row per item, "No PO" — or "Cancelled" when the
+  // demand was cancelled. A closed one is left out.
   for (const d of ds) {
     if (!inRange(d.date) || posOf.has(d.id) || d.status === "closed") continue;
     const items = parseItems<DemandItem>(d.items).filter(it => (it.material || "").trim());
     const base = { supplier: "", demandNo: String(d.demandNo), demandId: d.id, demandDate: day(d.date),
-      poNo: "", poId: null, poDate: "", date: day(d.date), grns: [], status: "nopo" as const };
+      poNo: "", poId: null, poDate: "", date: day(d.date), grns: [], status: d.status === "cancelled" ? "cancelled" as const : "nopo" as const,
+      cancelNote: d.status === "cancelled" ? [d.cancelledAt ? `Cancelled ${fmtDate(day(d.cancelledAt))}` : "Cancelled", d.cancelledBy ? `by ${d.cancelledBy}` : "", d.cancelReason ? `— ${d.cancelReason}` : ""].filter(Boolean).join(" ") : undefined };
     if (!items.length) rows.push({ ...base, description: "" });
     for (const it of items) rows.push({ ...base, description: it.quantity ? `${it.material} (${it.quantity})` : it.material });
   }

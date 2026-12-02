@@ -15,6 +15,7 @@ interface Demand {
   approvedBy: string | null; sectionIncharge: string | null; items: string;
   status: string; createdByName: string | null;
   pos?: { id: number; label: string }[];   // the PO(s) made against it
+  cancelledAt?: string | null; cancelledBy?: string | null; cancelReason?: string | null;
 }
 
 const blankItem = (n: number): DemandItem => ({ srNo: n, material: "", requiredFor: "", quantity: "", remarks: "" });
@@ -31,6 +32,9 @@ const DEMAND_SORT_OPTIONS: SortOption<DemandSort>[] = [
   { value: "dept", label: "Department" },
   { value: "status", label: "Status" },
 ];
+const hasPo = (d: Demand) => (d.pos?.length ?? 0) > 0;
+const isCancelled = (d: Demand) => d.status === "cancelled";
+const waiting = (d: Demand) => !hasPo(d) && !isCancelled(d);   // no PO and not cancelled: a PO still to make
 const demandNewest = (a: Demand, b: Demand) => b.demandNo - a.demandNo;
 const DEMAND_SORTS: Record<DemandSort, (a: Demand, b: Demand) => number> = {
   numDesc: demandNewest,
@@ -49,6 +53,8 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
   const datedRows = reportRange.rows;
   const canEdit = useCanEdit("demand");
   const canDelete = useCanEdit("demand.delete");
+  const canCancel = useCanEdit("demand.cancel");
+  const [cancelling, setCancelling] = useState<Demand | null>(null);
   const [open, setOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
   const [editNo, setEditNo] = useState<number | null>(null);
@@ -56,10 +62,10 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
   const [err, setErr] = useState("");
   const [q, setQ] = usePageState("q", "");
   const [sort, setSort] = usePageState<DemandSort>("sort", "numDesc");
-  // No PO = nothing ordered against the demand yet; PO made = at least one PO raised from it.
-  const [poTab, setPoTab] = usePageState<"all" | "nopo" | "po">("poTab", "all");
-  const hasPo = (d: Demand) => (d.pos?.length ?? 0) > 0;
-  const poCounts = { all: datedRows.length, nopo: datedRows.filter(d => !hasPo(d)).length, po: datedRows.filter(hasPo).length };
+  // No PO = nothing ordered against the demand yet (a cancelled one isn't waiting for a PO); PO made = at
+  // least one PO raised from it; Cancelled = marked cancelled on this tab.
+  const [poTab, setPoTab] = usePageState<"all" | "nopo" | "po" | "cancelled">("poTab", "all");
+  const poCounts = { all: datedRows.length, nopo: datedRows.filter(waiting).length, po: datedRows.filter(hasPo).length, cancelled: datedRows.filter(isCancelled).length };
 
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [requiredBy, setRequiredBy] = useState("");
@@ -110,6 +116,13 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
     finally { setBusy(false); }
   }
 
+  async function restore(d: Demand) {
+    if (!confirm(`Restore Demand #${d.demandNo}? It goes back to open and can be picked on a new PO.`)) return;
+    const r = await fetch(`/api/procurement/demands/${d.id}/cancel`, { method: "DELETE" });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); alert(j.error || "Couldn't restore it."); return; }
+    router.refresh();
+  }
+
   async function del(d: Demand) {
     if (!confirm(`Delete Demand #${d.demandNo}?`)) return;
     const res = await fetch(`/api/procurement/demands/${d.id}`, { method: "DELETE" });
@@ -120,11 +133,11 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
   // required-for, remarks).
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const inTab = datedRows.filter(d => poTab === "all" ? true : poTab === "nopo" ? !hasPo(d) : hasPo(d));
+    const inTab = datedRows.filter(d => poTab === "all" ? true : poTab === "nopo" ? waiting(d) : poTab === "po" ? hasPo(d) : isCancelled(d));
     const found = !s ? inTab : inTab.filter(d => {
       const items = parseItems<DemandItem>(d.items);
       const hay = [
-        `#${d.demandNo}`, String(d.demandNo), ...(d.pos ?? []).map(p => `#${p.label}`), d.demandBy, d.department, d.preparedBy, d.approvedBy,
+        `#${d.demandNo}`, String(d.demandNo), ...(d.pos ?? []).map(p => `#${p.label}`), d.demandBy, d.department, d.preparedBy, d.approvedBy, d.cancelReason,
         ...items.flatMap(it => [it.material, it.requiredFor, it.remarks]),
       ].filter(Boolean).join(" ").toLowerCase();
       return hay.includes(s);
@@ -134,12 +147,12 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
 
   return (
     <div className="fade-up">
-      <ReportExportControls range={reportRange} filename="demand-register" sheet={{sheetName:"Demands", title:"MATERIAL DEMAND REGISTER", headers:["Material","Demand #","Date","Required by","Requested by","Department","Required for","Quantity","Remarks","Status","PO #"], colWidths:[34,12,14,14,22,22,24,12,30,14,16], rows:shown.flatMap(d=>{const lines=parseItems<DemandItem>(d.items);return (lines.length?lines:[blankItem(1)]).map(it=>[it.material,d.demandNo,fmtDate(d.date),fmtDate(d.requiredBy),d.demandBy,d.department,it.requiredFor,it.quantity,it.remarks,d.status,(d.pos??[]).length?(d.pos??[]).map(p=>p.label).join(", "):"No PO"]);})}} chips={<StatChip label="Demands" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search number, person, item…" />} sort={<SortBy options={DEMAND_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? <button onClick={() => { resetForm(); setOpen(o => !o); }} className="btn btn-primary">{open ? "✕ Close" : "＋ New Demand"}</button> : null} />
+      <ReportExportControls range={reportRange} filename="demand-register" sheet={{sheetName:"Demands", title:"MATERIAL DEMAND REGISTER", headers:["Material","Demand #","Date","Required by","Requested by","Department","Required for","Quantity","Remarks","Status","PO #"], colWidths:[34,12,14,14,22,22,24,12,30,14,16], rows:shown.flatMap(d=>{const lines=parseItems<DemandItem>(d.items);return (lines.length?lines:[blankItem(1)]).map(it=>[it.material,d.demandNo,fmtDate(d.date),fmtDate(d.requiredBy),d.demandBy,d.department,it.requiredFor,it.quantity,it.remarks,d.status==="cancelled"?`Cancelled ${fmtDate(d.cancelledAt)}${d.cancelReason?" — "+d.cancelReason:""}`:d.status,(d.pos??[]).length?(d.pos??[]).map(p=>p.label).join(", "):d.status==="cancelled"?"":"No PO"]);})}} chips={<StatChip label="Demands" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search number, person, item…" />} sort={<SortBy options={DEMAND_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? <button onClick={() => { resetForm(); setOpen(o => !o); }} className="btn btn-primary">{open ? "✕ Close" : "＋ New Demand"}</button> : null} />
 
       <div className="tabs no-print" role="tablist" aria-label="Purchase order" style={{ marginBottom: 10 }}>
-        {([["all", "All"], ["nopo", "No PO"], ["po", "PO made"]] as const).map(([k, label]) => (
+        {([["all", "All"], ["nopo", "No PO"], ["po", "PO made"], ["cancelled", "Cancelled"]] as const).map(([k, label]) => (
           <button key={k} role="tab" aria-selected={poTab === k} className={`tab${poTab === k ? " active" : ""}`} onClick={() => setPoTab(k)}
-            title={k === "nopo" ? "No purchase order made against these demands yet" : k === "po" ? "At least one PO made against the demand" : "Every demand"}>
+            title={k === "nopo" ? "No purchase order made against these demands yet" : k === "po" ? "At least one PO made against the demand" : k === "cancelled" ? "Demands that were cancelled" : "Every demand"}>
             {label} <span style={{ opacity: 0.8 }}>{poCounts[k]}</span>
           </button>
         ))}
@@ -187,7 +200,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
           </thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={9} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{q.trim() ? "No demands match your search." : poTab === "nopo" ? "Every demand here has a PO." : poTab === "po" ? "No PO made against a demand yet." : "No demands yet."}</td></tr>
+              <tr><td colSpan={9} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{q.trim() ? "No demands match your search." : poTab === "nopo" ? "Every demand here has a PO." : poTab === "po" ? "No PO made against a demand yet." : poTab === "cancelled" ? "No cancelled demands." : "No demands yet."}</td></tr>
             ) : shown.map(d => (
               <tr
                 key={d.id}
@@ -201,8 +214,8 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
                 <td>{d.demandBy || "—"}</td>
                 <td>{d.department || "—"}</td>
                 <td className="num">{parseItems<DemandItem>(d.items).length}</td>
-                <td><StatusBadge status={d.status} /></td>
-                <td onClick={e => e.stopPropagation()}><PoCell pos={d.pos ?? []} /></td>
+                <td onClick={e => e.stopPropagation()}><StatusCell d={d} canCancel={canCancel} onCancel={() => setCancelling(d)} onRestore={() => restore(d)} /></td>
+                <td onClick={e => e.stopPropagation()}>{isCancelled(d) && !hasPo(d) ? <span style={{ color: "var(--text3)" }}>—</span> : <PoCell pos={d.pos ?? []} />}</td>
                 {/* stopPropagation so Edit/Delete don’t also fire the row’s
                     navigation on the way to their own click handler. */}
                 <td className="no-print" style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
@@ -214,6 +227,66 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
             ))}
           </tbody>
         </table>
+      </div>
+      {cancelling && <CancelDemand d={cancelling} onClose={() => setCancelling(null)} onSaved={() => { setCancelling(null); router.refresh(); }} />}
+    </div>
+  );
+}
+
+// The status as a button, like Mark received on the PO tab: an open demand with no PO → "Open · Cancel".
+// Once cancelled, a red pill with the date (the reason in its tooltip and underneath); clicking it restores
+// the demand. A demand with a PO, or a closed one, shows its plain status.
+function StatusCell({ d, canCancel, onCancel, onRestore }: { d: Demand; canCancel: boolean; onCancel: () => void; onRestore: () => void }) {
+  const pill: React.CSSProperties = { padding: "3px 10px", borderRadius: 999, fontSize: 11, fontWeight: 700, whiteSpace: "nowrap", border: "1.5px solid" };
+  if (d.status === "cancelled") {
+    const label = `✕ Cancelled${d.cancelledAt ? " " + fmtDate(d.cancelledAt) : ""}`;
+    const tip = [d.cancelledBy ? `Cancelled by ${d.cancelledBy}` : "", d.cancelReason ? `Reason: ${d.cancelReason}` : ""].filter(Boolean).join(" · ");
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
+        {canCancel
+          ? <button type="button" onClick={onRestore} title={`${tip ? tip + ". " : ""}Click to restore it.`}
+              style={{ ...pill, cursor: "pointer", background: "#fde8e8", color: "#B91C1C", borderColor: "#B91C1C" }}>{label}</button>
+          : <span title={tip || undefined} style={{ ...pill, background: "#fde8e8", color: "#B91C1C", borderColor: "transparent" }}>{label}</span>}
+        {d.cancelReason && <span style={{ fontSize: 10.5, color: "var(--text3)", paddingLeft: 4, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={d.cancelReason}>{d.cancelReason}</span>}
+      </div>
+    );
+  }
+  if (d.status === "open" && !(d.pos?.length) && canCancel) {
+    return <button type="button" onClick={onCancel} title="Nothing will be ordered against this demand — mark it cancelled"
+      style={{ ...pill, cursor: "pointer", background: "#e0f2fe", color: "#185FA5", borderColor: "#185FA5" }}>Open · Cancel</button>;
+  }
+  return <StatusBadge status={d.status} />;
+}
+
+function CancelDemand({ d, onClose, onSaved }: { d: Demand; onClose: () => void; onSaved: () => void }) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function save() {
+    setBusy(true); setErr("");
+    try {
+      const r = await fetch(`/api/procurement/demands/${d.id}/cancel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Couldn't cancel it.");
+      onSaved();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Couldn't cancel it."); setBusy(false); }
+  }
+  return (
+    <div role="dialog" aria-modal="true" aria-label={`Cancel Demand #${d.demandNo}`} onClick={onClose}
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: 16 }}>
+      <div className="card" onClick={e => e.stopPropagation()} style={{ width: "min(420px, 100%)", padding: 18 }}>
+        <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 4 }}>Cancel Demand #{d.demandNo}</div>
+        <div style={{ fontSize: 12.5, color: "var(--text2)", marginBottom: 12 }}>{[d.demandBy, d.department].filter(Boolean).join(" · ")}{d.date ? ` · ${fmtDate(d.date)}` : ""}</div>
+        <label><span className="auth-field-label">Reason (optional)</span>
+          <input className="auth-input" value={reason} onChange={e => setReason(e.target.value)} maxLength={500} placeholder="e.g. no longer needed, bought from stock" autoFocus
+            onKeyDown={e => { if (e.key === "Enter" && !busy) save(); }} />
+        </label>
+        {err && <div style={{ color: "#B91C1C", fontSize: 13, marginTop: 8 }}>{err}</div>}
+        <p style={{ fontSize: 12, color: "var(--text3)", margin: "8px 0 0" }}>It moves to the Cancelled tab and can&apos;t be picked on a new PO. You can restore it later.</p>
+        <div style={{ display: "flex", gap: 8, marginTop: 14, justifyContent: "flex-end" }}>
+          <button className="btn" onClick={onClose} disabled={busy}>Keep it</button>
+          <button className="btn btn-primary" onClick={save} disabled={busy}>{busy ? "Cancelling…" : "Cancel demand"}</button>
+        </div>
       </div>
     </div>
   );
@@ -272,6 +345,7 @@ function StatusBadge({ status }: { status: string }) {
     open: { fg: "#185FA5", bg: "#e0f2fe" },
     ordered: { fg: "#15803D", bg: "#dcf5dc" },
     closed: { fg: "#475569", bg: "#e2e8f0" },
+    cancelled: { fg: "#B91C1C", bg: "#fde8e8" },
   };
   const c = map[status] || map.open;
   return <span style={{ padding: "2px 10px", borderRadius: 999, background: c.bg, color: c.fg, fontSize: 11, fontWeight: 700, textTransform: "capitalize" }}>{status}</span>;

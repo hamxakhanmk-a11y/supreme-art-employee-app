@@ -724,6 +724,11 @@ DO $$ BEGIN
   ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS received_by varchar(120);
   ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS received_marked_at timestamp;
 
+  -- A demand cancelled on the Demand tab (status 'cancelled'): when, by whom, why.
+  ALTER TABLE demands ADD COLUMN IF NOT EXISTS cancelled_at date;
+  ALTER TABLE demands ADD COLUMN IF NOT EXISTS cancelled_by varchar(120);
+  ALTER TABLE demands ADD COLUMN IF NOT EXISTS cancel_reason text;
+
   -- One-time data migrations, keyed so each runs exactly once.
   CREATE TABLE IF NOT EXISTS procurement_migrations (
     key text PRIMARY KEY,

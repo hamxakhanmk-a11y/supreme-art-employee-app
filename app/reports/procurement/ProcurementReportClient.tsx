@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { usePageState } from "@/lib/usePageState";
 import { fmtDate, type InspectionResult } from "@/lib/procurement";
@@ -26,7 +27,8 @@ export interface MasterRow {
   poId: number | null;      // to open the PO
   poDate: string;
   grns: GrrRef[];           // the GRR(s) that received this line
-  status: "received" | "partial" | "none" | "nopo";
+  status: "received" | "partial" | "none" | "nopo" | "cancelled";
+  cancelNote?: string;      // a cancelled demand: when, by whom, why
   date: string;             // the row's date for sorting: the PO's, else the demand's or GRR's
 }
 
@@ -35,9 +37,10 @@ const STATUS_META = {
   partial: { label: "Partially received", fg: "#B45309", bg: "#fef3c7" },
   none: { label: "Not received", fg: "#B91C1C", bg: "#fde8e8" },
   nopo: { label: "No PO yet", fg: "#6D28D9", bg: "#ede9fe" },
+  cancelled: { label: "Cancelled", fg: "#475569", bg: "#e2e8f0" },
 } as const;
 
-type Filter = "all" | "nopo" | "none" | "partial" | "received" | "invoice";
+type Filter = "all" | "nopo" | "none" | "partial" | "received" | "invoice" | "cancelled";
 const invoicePending = (r: MasterRow) => r.grns.some(g => g.invoicePending);
 
 // "default" keeps the order the page sends (newest PO first, then PO number, then line order).
@@ -50,7 +53,7 @@ const SORT_OPTIONS: SortOption<RowSort>[] = [
   { value: "po", label: "PO #" },
   { value: "status", label: "Received status" },
 ];
-const STATUS_ORDER = { nopo: 0, none: 1, partial: 2, received: 3 } as const;
+const STATUS_ORDER = { nopo: 0, none: 1, partial: 2, received: 3, cancelled: 4 } as const;
 const SORTS: Record<RowSort, (a: MasterRow, b: MasterRow) => number> = {
   default: () => 0,
   oldest: (a, b) => (a.date || "").localeCompare(b.date || ""),
@@ -61,6 +64,12 @@ const SORTS: Record<RowSort, (a: MasterRow, b: MasterRow) => number> = {
 };
 
 export default function ProcurementReportClient({ rows, from, to }: { rows: MasterRow[]; from: string; to: string }) {
+  const router = useRouter();
+  // A date takes effect as soon as it's picked; with none in the address the page shows this month.
+  const setRange = (patch: { from?: string; to?: string }) => {
+    const p = new URLSearchParams({ from: patch.from ?? from, to: patch.to ?? to });
+    router.push(`?${p.toString()}`, { scroll: false });
+  };
   const [filter, setFilter] = usePageState<Filter>("filter", "all");
   const [supplierFilter, setSupplierFilter] = usePageState("supplier", "");
   const [q, setQ] = usePageState("q", "");
@@ -73,6 +82,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
     partial: rows.filter(r => r.status === "partial").length,
     received: rows.filter(r => r.status === "received").length,
     invoice: rows.filter(invoicePending).length,
+    cancelled: rows.filter(r => r.status === "cancelled").length,
   }), [rows]);
 
   const suppliers = useMemo(
@@ -86,7 +96,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
     const s = q.trim().toLowerCase();
     if (!s) return true;
     const grrHay = r.grns.map(g => `${g.label} ${g.gatePass} ${g.invNo} ${g.dcNo} ${qcText(g.qc)}${g.invoicePending ? " invoice pending" : ""}`).join(" ");
-    return `${r.description} ${r.supplier} ${r.demandNo} ${r.poNo} ${grrHay}`.toLowerCase().includes(s);
+    return `${r.description} ${r.supplier} ${r.demandNo} ${r.poNo} ${grrHay} ${r.cancelNote ?? ""}`.toLowerCase().includes(s);
   }).sort(SORTS[sort]), [rows, filter, supplierFilter, q, sort]);
 
   const [exporting, setExporting] = useState(false);
@@ -104,14 +114,14 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
         letterhead: { ...meta, company, logoUrl: "/logo-urdu.png" },
         headers: ["Description", "Supplier", "Demand No", "Demand Date", "PO No", "PO Date", "GRR No", "GRR Date", "Gate Pass No", "Invoice No", "DC No", "QC", "Status"],
         rows: shown.map(r => [
-          r.description, r.supplier, r.demandNo, r.demandDate ? fmtDate(r.demandDate) : "", r.poNo || (r.status === "nopo" ? "No PO" : ""), r.poDate ? fmtDate(r.poDate) : "",
+          r.description, r.supplier, r.demandNo, r.demandDate ? fmtDate(r.demandDate) : "", r.poNo || (r.status === "nopo" ? "No PO" : r.status === "cancelled" ? "Cancelled" : ""), r.poDate ? fmtDate(r.poDate) : "",
           r.grns.map(g => g.label).join(", "),
           r.grns.map(g => fmtDate(g.date)).join(", "),
           r.grns.map(g => g.gatePass).filter(Boolean).join(", "),
           r.grns.map(g => g.invoicePending ? `${g.label}: pending` : g.invNo).join(", "),
           r.grns.map(g => g.dcNo).filter(Boolean).join(", "),
           r.grns.map(g => qcText(g.qc)).join(", "),
-          STATUS_META[r.status].label,
+          r.cancelNote ?? STATUS_META[r.status].label,
         ]),
         colWidths: [34, 26, 11, 12, 10, 12, 14, 12, 16, 16, 18, 10, 16],
         freezeCols: 1,
@@ -128,6 +138,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
     { key: "partial", label: "Partially received" },
     { key: "received", label: "Received" },
     { key: "invoice", label: "Invoice pending" },
+    { key: "cancelled", label: "Cancelled" },
   ];
 
   return (
@@ -141,7 +152,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
         </div>
       </div>
       {/* One row, wrapping group by group: the line count, search + sort + supplier, the received-status
-          pills, the date range (a GET form, laid out inline), and Print / Excel at the right end. */}
+          pills, the date range (applied as soon as a date is picked), and Print / Excel at the right end. */}
       <div className="no-print" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
         <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
           <StatChip label="Lines" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />
@@ -165,11 +176,10 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
             }}>{f.label} ({counts[f.key]})</button>
           ))}
         </div>
-        <form method="GET" style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
-          <label className="head-filter">From <input type="date" name="from" defaultValue={from} style={{ width: 138 }} /></label>
-          <label className="head-filter">To <input type="date" name="to" defaultValue={to} style={{ width: 138 }} /></label>
-          <button type="submit" className="btn btn-primary btn-sm">Apply</button>
-        </form>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
+          <label className="head-filter">From <input type="date" value={from} max={to} onChange={e => e.target.value && setRange({ from: e.target.value })} style={{ width: 138 }} /></label>
+          <label className="head-filter">To <input type="date" value={to} min={from} onChange={e => e.target.value && setRange({ to: e.target.value })} style={{ width: 138 }} /></label>
+        </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto", flexShrink: 0 }}>
           <button onClick={() => window.print()} className="btn btn-print">🖨 Print</button>
           <button onClick={exportXlsx} className="btn" disabled={shown.length === 0 || exporting}>{exporting ? "Exporting…" : "⬇ Excel"}</button>
@@ -211,7 +221,8 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
                     {r.poId != null
                       ? <><Link href={`/procurement/po/${r.poId}?ref=report`} className="doc-link" style={{ fontWeight: 700 }}>#{r.poNo}</Link>
                           {r.poDate && <div className="doc-date">{fmtDate(r.poDate)}</div>}</>
-                      : r.status === "nopo" ? <span style={{ color: "#6D28D9", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>No PO</span> : "—"}
+                      : r.status === "nopo" ? <span style={{ color: "#6D28D9", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>No PO</span>
+                      : r.status === "cancelled" ? <span style={{ color: "#475569", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>Cancelled</span> : "—"}
                   </td>
                   <td>
                     {r.grns.length === 0 ? (r.poId != null ? <span style={{ color: "#B91C1C", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>No GRR</span> : "—") : r.grns.map(g => (
@@ -238,7 +249,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
                       : <span style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}>{r.grns.map(g => <QcBadge key={g.id} result={g.qc} />)}</span>}
                   </td>
                   <td>
-                    <span style={{ padding: "2px 10px", borderRadius: 999, background: st.bg, color: st.fg, fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>{st.label}</span>
+                    <span title={r.cancelNote} style={{ padding: "2px 10px", borderRadius: 999, background: st.bg, color: st.fg, fontSize: 11, fontWeight: 700, whiteSpace: "nowrap" }}>{st.label}</span>
                   </td>
                 </tr>
               );

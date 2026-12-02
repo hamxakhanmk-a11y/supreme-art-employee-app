@@ -62,6 +62,7 @@ export type ModuleKey =
   | "station.delete"
   | "demand"
   | "demand.delete"
+  | "demand.cancel"
   | "po"
   | "po.delete"
   | "po.suppliers"
@@ -123,6 +124,7 @@ export const MODULES: { key: ModuleKey; label: string; hint: string }[] = [
   { key: "station.delete", label: "Station · Delete", hint: "Delete hourly-leave trips, vehicle trips, fuel records, top-ups and PSO cards" },
   { key: "demand",     label: "Raise Demand", hint: "Procurement — create material demand forms" },
   { key: "demand.delete", label: "Demand · Delete", hint: "Delete a material demand" },
+  { key: "demand.cancel", label: "Demand · Cancel", hint: "Mark a demand cancelled (while no PO is made against it), or restore it" },
   { key: "po",         label: "Create PO",    hint: "Procurement — create purchase orders" },
   { key: "po.delete",  label: "PO · Delete",  hint: "Delete a purchase order" },
   { key: "po.suppliers", label: "PO · Saved Supplier List", hint: "Save a supplier to the list, or remove one, on the PO form" },
@@ -246,6 +248,8 @@ const SPLIT_BATCHES: { name: string; buttons: Record<string, ModuleKey>; pages: 
   } },
   // Mark received on the PO tab: every role that could edit POs can mark them received.
   { name: "button-split-2026-11e", pages: {}, buttons: { "po.receive": "po" } },
+  // Cancel on the Demand tab: every role that could edit demands can cancel them.
+  { name: "button-split-2026-12a", pages: {}, buttons: { "demand.cancel": "demand" } },
 ];
 export const BUTTON_SPLIT: Record<string, ModuleKey> = Object.assign({}, ...SPLIT_BATCHES.map(b => b.buttons));
 const PAGE_SPLIT: Record<string, ModuleKey> = Object.assign({}, ...SPLIT_BATCHES.map(b => b.pages));

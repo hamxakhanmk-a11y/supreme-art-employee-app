@@ -38,6 +38,7 @@ export async function POST(req: Request) {
   let demandNo: number | null = null;
   if (b.demandId) {
     const [d] = await db.select().from(demands).where(eq(demands.id, Number(b.demandId)));
+    if (d?.status === "cancelled") return NextResponse.json({ error: `Demand #${d.demandNo} is cancelled — restore it on the Demand tab first.` }, { status: 400 });
     if (d) { demandId = d.id; demandNo = d.demandNo; }
   }
   // Manual "Demand Form Ref No" — overrides / fills the number when typed by
