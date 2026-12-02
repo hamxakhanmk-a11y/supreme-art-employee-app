@@ -32,8 +32,9 @@ export default async function PsoCardsPage({ searchParams }: { searchParams: Pro
   const asked = sp.tab === "cards" ? "cards" : sp.tab === "topups" ? "topups" : "logbook";
   const tab = tabs[asked] ? asked : tabs.logbook ? "logbook" : tabs.cards ? "cards" : "topups";
   // Opened from a Monthly Report consumption: the fills it counted for one
-  // vehicle's card(s), placed by the day each was entered.
-  const focused = sp.by === "entered";
+  // vehicle's card(s), placed by each one's fuel day as the report counts them
+  // ("entered" is what older links say).
+  const focused = sp.by === "fuel" || sp.by === "entered";
   const cardIds = focused ? String(sp.cards || "").split(",").map(Number).filter(n => n > 0) : undefined;
   const focus = focused
     ? { label: String(sp.label || "").slice(0, 60) || "this card", back: /^\d{4}-\d{2}$/.test(sp.back || "") ? sp.back! : null }
@@ -49,7 +50,7 @@ export default async function PsoCardsPage({ searchParams }: { searchParams: Pro
     // Who held what that day. On today this is the same set the cards
     // themselves report, but it carries the times and what was drawn.
     tabs.logbook ? custodyOn(date) : Promise.resolve([] as Awaited<ReturnType<typeof custodyOn>>),
-    tabs.logbook ? psoRegister(from, to, focused ? { by: "entered", cardIds } : {}) : Promise.resolve([] as Awaited<ReturnType<typeof psoRegister>>),
+    tabs.logbook ? psoRegister(from, to, focused ? { by: "fuel", cardIds } : {}) : Promise.resolve([] as Awaited<ReturnType<typeof psoRegister>>),
     getSession(),
   ]);
 

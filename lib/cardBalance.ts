@@ -9,10 +9,19 @@ import { ensureFleetSchema } from "./fleet";
 //
 // An opening is the balance at the start of its date — "as at 1 Oct" — however
 // late it is typed in. So a top-up counts if it is dated on or after that day,
-// and a fill if it was entered on or after it (a fill's own collection date is
-// the card's hand-over, which can be weeks earlier). Before this, "after" was
-// by when the opening was typed, and an opening back-dated to the 1st dropped
-// every fill recorded between the 1st and the day it was typed.
+// and a fill if its fuel day (FUEL_DAY below) is on or after it. Before this,
+// "after" was by when the opening was typed, and an opening back-dated to the
+// 1st dropped every fill recorded between the 1st and the day it was typed.
+
+// The day a fill's fuel was drawn, as near as the records tell: the day it was
+// entered, but never before the card went out (collection date) nor after it
+// came back (date submitted). A fill recorded on a card out with someone for
+// weeks counts on the day it was recorded, not the day the card went out; a
+// fill typed in late, after the card came back, counts on the day it came back
+// (a card taken and returned on 30 Nov, typed in on 1 Dec, is November's).
+// `i` is pso_card_issues. Used by the balance, the Monthly Report and the
+// Cards Logbook's view of what the report counted.
+export const FUEL_DAY = sql`GREATEST(i.collected_date, LEAST((i.created_at AT TIME ZONE 'Asia/Karachi')::date, COALESCE(i.submitted_date, (i.created_at AT TIME ZONE 'Asia/Karachi')::date)))`;
 
 const LOW_KEY = "pso_low_balance";
 const LOW_DEFAULT = 5000;
@@ -35,8 +44,8 @@ export async function typedAdjustments(): Promise<Map<number, TypedAdjustment[]>
       FROM pso_card_topups WHERE kind = 'opening'
       ORDER BY card_id, date DESC, created_at DESC, id DESC`),
     db.execute(sql`
-      SELECT card_id AS "cardId", amount, (created_at AT TIME ZONE 'Asia/Karachi')::date::text AS day
-      FROM pso_card_issues WHERE amount IS NOT NULL`),
+      SELECT i.card_id AS "cardId", i.amount, (${FUEL_DAY})::text AS day
+      FROM pso_card_issues i WHERE i.amount IS NOT NULL`),
   ])).map(rowsOf);
   const openDay = new Map(opens.map(r => [Number(r.cardId), String(r.day)]));
   const out = new Map<number, TypedAdjustment[]>();
@@ -75,7 +84,7 @@ export async function cardBalances(cardIds?: number[]): Promise<Map<number, numb
                        WHERE t.card_id = o.card_id AND t.kind = 'topup' AND t.date >= o.date), 0)
            - COALESCE((SELECT SUM(i.amount) FROM pso_card_issues i
                        WHERE i.card_id = o.card_id AND i.amount IS NOT NULL
-                         AND (i.created_at AT TIME ZONE 'Asia/Karachi')::date >= o.date), 0)
+                         AND ${FUEL_DAY} >= o.date), 0)
            )::numeric, 2) AS balance
     FROM o
   `);

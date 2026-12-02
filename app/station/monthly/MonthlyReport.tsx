@@ -30,14 +30,14 @@ const litresText = (n: number | null) => (n === null ? "" : n.toLocaleString("en
 const kmlText = (n: number | null) => (n === null ? "" : n.toFixed(2));
 
 // The Cards Logbook rows behind one row's Consumption: its card(s), the fills
-// entered in the month — from the opening's date when that falls inside it.
+// whose fuel day falls in the month — from the opening's date when that falls inside it.
 function consumptionHref(month: string, r: FleetMonth["rows"][number]): string {
   const [y, m] = month.split("-").map(Number);
   const start = `${month}-01`;
   const end = `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
   const from = r.openedOn && r.openedOn > start ? r.openedOn : start;
   return `/station/pso?${new URLSearchParams({
-    tab: "logbook", by: "entered", from, to: end,
+    tab: "logbook", by: "fuel", from, to: end,
     cards: r.cardIds.join(","), label: r.vehicleNo, back: month,
   })}`;
 }
@@ -201,8 +201,9 @@ export default function MonthlyReport({ data, readOnly = false, canOpenCards = f
       </div>
       <div className="no-print" style={{ fontSize: 11.5, color: "var(--text3)", marginTop: 8 }}>
         Opening is last month&apos;s closing; in the month a card&apos;s opening balance is set, it is that balance as at the
-        start of the opening&apos;s date, and everything from that day on counts. Top-ups count by their date, fuel by the
-        day it was entered. A consumption typed in counts as spent on the card, so closing follows it, and the current month's closing matches the balance on PSO Cards.
+        start of the opening&apos;s date, and everything from that day on counts. Top-ups count by their date. Fuel counts on
+        the day it was entered, but never before the card went out nor after it came back: a card taken and returned on
+        30 Nov but typed in on 1 Dec is November&apos;s, and fuel recorded on a card out for weeks counts on the day it was recorded. A consumption typed in counts as spent on the card, so closing follows it, and the current month's closing matches the balance on PSO Cards.
       </div>
     </div>
   );

@@ -175,13 +175,13 @@ export default function RegisterClient({
       {err && <div className="card no-print" style={{ borderColor: "#DC2626", color: "#DC2626", marginBottom: 12, fontSize: 13 }}>{err}</div>}
 
       {focus && (
-        // The rows behind a Monthly Report figure. They're placed by the day
-        // each was entered, as the report counts them — not by collection
-        // date, which is how the logbook normally reads.
+        // The rows behind a Monthly Report figure, placed by each one's fuel day
+        // as the report counts them — not by collection date, which is how the
+        // logbook normally reads.
         <div className="card no-print" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap",
           marginBottom: 12, padding: "8px 12px", borderLeft: "4px solid var(--brand)", fontSize: 13 }}>
           <span>
-            Fuel the Monthly Report counted for <strong>{focus.label}</strong> — entered {fmt(from)} to {fmt(to)} ·{" "}
+            Fuel the Monthly Report counted for <strong>{focus.label}</strong> — fuel {fmt(from)} to {fmt(to)} ·{" "}
             <strong>{rupees(totalAmount)}</strong>
           </span>
           <span style={{ flex: 1 }} />

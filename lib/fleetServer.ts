@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { sql, type SQL } from "drizzle-orm";
 import { ensureFleetSchema, lastMeterReading } from "./fleet";
+import { FUEL_DAY } from "./cardBalance";
 
 // Server-only fleet queries. Kept apart from lib/fleet.ts so the client
 // components can import the constants and the km helper there without pulling
@@ -299,12 +300,12 @@ export type PsoRow = {
 };
 
 // The Cards Logbook between two dates. Normally by collection date — when the
-// card went out, as the paper register is kept. `by: "entered"` with card ids
+// card went out, as the paper register is kept. `by: "fuel"` with card ids
 // is the Monthly Report's view instead: the fills it counted for one vehicle,
-// placed by the day each was entered (see lib/fleetMonthly.ts).
-export async function psoRegister(from: string, to: string, opts: { by?: "collected" | "entered"; cardIds?: number[] } = {}): Promise<PsoRow[]> {
+// placed by each one's fuel day (FUEL_DAY in lib/cardBalance.ts).
+export async function psoRegister(from: string, to: string, opts: { by?: "collected" | "fuel"; cardIds?: number[] } = {}): Promise<PsoRow[]> {
   await ensureFleetSchema();
-  const day = opts.by === "entered" ? sql`(i.created_at AT TIME ZONE 'Asia/Karachi')::date` : sql`i.collected_date`;
+  const day = opts.by === "fuel" ? FUEL_DAY : sql`i.collected_date`;
   const cards = opts.cardIds
     ? (opts.cardIds.length ? sql`AND i.card_id IN (${sql.join(opts.cardIds.map(id => sql`${id}`), sql`, `)})` : sql`AND false`)
     : sql``;

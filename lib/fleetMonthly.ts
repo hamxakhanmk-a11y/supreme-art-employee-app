@@ -1,7 +1,7 @@
 import { db } from "./db";
 import { sql } from "drizzle-orm";
 import { ensureFleetSchema, VEHICLE_TYPE_LABEL } from "./fleet";
-import { typedAdjustments } from "./cardBalance";
+import { typedAdjustments, FUEL_DAY } from "./cardBalance";
 
 // The monthly fleet sheet (Fleet Management — Log Book Details): per vehicle,
 // what was on its PSO card at the start of the month, what was loaded, what
@@ -10,9 +10,10 @@ import { typedAdjustments } from "./cardBalance";
 // The money follows the same rule as the live balance (lib/cardBalance.ts): a
 // card's opening is its balance at the start of the opening's date, and what
 // is dated from that day on counts against it. A top-up is dated by the date
-// written on it, a fill by the day it was entered — a fill's own "collection
-// date" is when the card was handed out, which can be weeks before the fuel
-// was drawn, so it can't place a fill. A month's typed consumption counts as
+// written on it, a fill by its fuel day (FUEL_DAY in lib/cardBalance.ts): the
+// day it was entered, kept between the card going out and coming back — a
+// card out with someone for weeks has fills all carrying the collection date
+// of its hand-over, so that date alone can't place them. A month's typed consumption counts as
 // spent on the card (lib/cardBalance.ts), so a month's closing is the next
 // month's opening, and for the current month the closing figure is the
 // balance PSO Cards shows.
@@ -64,10 +65,10 @@ export async function fleetMonth(month: string): Promise<FleetMonth> {
       FROM pso_card_topups WHERE date < ${end}::date
     `),
     db.execute(sql`
-      SELECT card_id AS "cardId", amount, (created_at AT TIME ZONE 'Asia/Karachi')::date::text AS day,
-             EXTRACT(EPOCH FROM created_at) AS at
-      FROM pso_card_issues
-      WHERE amount IS NOT NULL AND (created_at AT TIME ZONE 'Asia/Karachi')::date < ${end}::date
+      SELECT i.card_id AS "cardId", i.amount, (${FUEL_DAY})::text AS day,
+             EXTRACT(EPOCH FROM i.created_at) AS at
+      FROM pso_card_issues i
+      WHERE i.amount IS NOT NULL AND ${FUEL_DAY} < ${end}::date
     `),
     db.execute(sql`
       SELECT vehicle_id AS "vehicleId", COALESCE(SUM(km_covered), 0) AS km
