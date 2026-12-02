@@ -76,7 +76,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
     const sp = await searchParams;
     const exp = dashboardRange({ from: sp.efrom, to: sp.eto }), att = dashboardRange({ from: sp.afrom, to: sp.ato });
     const proc = dashboardRange({ from: sp.pfrom, to: sp.pto });
-    return <OwnerDashboard exp={exp} att={att} proc={proc} received={sp.erecv === "1"} today={exp.today} />;
+    // The Procurement check is the Super Admin's alone, not for a role given the Owner Dashboard.
+    return <OwnerDashboard exp={exp} att={att} proc={proc} showCheck={user.role === "superadmin"} received={sp.erecv === "1"} today={exp.today} />;
   }
   return <Dashboard />;
 }

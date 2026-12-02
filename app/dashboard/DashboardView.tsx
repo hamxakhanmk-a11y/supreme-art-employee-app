@@ -29,7 +29,7 @@ export interface DashData {
   rates: Loaded<RateIncrease[]>;   // PO rate increases on POs placed in the last month
   ratesFrom: string;               // that month's first day
   goods: Loaded<GoodsIn[]>;        // POs marked received in the Expense period, plus any still waiting for a GRR
-  check: Loaded<ProcurementCheck>; // demands → POs → GRRs tallied for the Procurement check's period
+  check: Loaded<ProcurementCheck> | null; // demands → POs → GRRs for the Procurement check's period; null: not this user's (Super Admin only)
 }
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -201,7 +201,7 @@ export default function DashboardView({ data }: { data: DashData }) {
 
       </div>
 
-      <div className="od-zone od-zone-4">
+      {check && <div className="od-zone od-zone-4">
         <div className="od-sec">Procurement check <small>· demands, POs and GRRs tallied for the period, the way it&apos;s done by hand</small></div>
         <RangePicker from={pr.from} to={pr.to} today={today} fromKey="pfrom" toKey="pto" keep={procKeep} />
         {check.ok ? (() => {
@@ -262,7 +262,7 @@ export default function DashboardView({ data }: { data: DashData }) {
             </div>
           );
         })() : <div className="od-sub">Could not load</div>}
-      </div>
+      </div>}
 
       {popUp()}
     </div>
