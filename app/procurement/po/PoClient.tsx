@@ -292,7 +292,7 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
 
   return (
     <div className="fade-up">
-      <ReportExportControls range={reportRange} filename="po-register" sheet={{sheetName:"Purchase Orders", title:"PURCHASE ORDER REGISTER", headers:["Supplier","PO #","Demand #","Date","Delivery","Items","Total (Rs)","Status","GRR #","Order placed by","Tax status"], colWidths:[34,12,12,14,14,10,18,20,22,24,18], rows:shown.map(p=>[p.supplierName,docNoLabel(p.poNo,p.registered),p.demandNo,fmtDate(p.date),fmtDate(p.expectedDate),parseItems<PoItem>(p.items).length,poGrandTotal(parseItems<PoItem>(p.items),p.discount),p.status==="closed"?"Closed":p.receivedAt?`Received ${fmtDate(String(p.receivedAt).slice(0,10))}`:"Pending",(p.grrs??[]).length?`${(p.grrs??[]).map(g=>g.label+(g.invoicePending?" (invoice pending)":"")).join(", ")}${p.status==="partial"?" · part done":""}`:"No GRR",p.orderPlacedBy,p.registered===true?"Registered":p.registered===false?"Unregistered":"Unmarked"])}} chips={<StatChip label="Purchase orders" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search PO, supplier, item…" />} sort={<SortBy options={PO_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? (open ? <button onClick={() => setOpen(false)} className="btn btn-primary">✕ Close</button> : <>{taxFilter !== "unreg" && <button onClick={() => startCreate(true)} className="btn btn-primary">＋ Registered PO</button>}{taxFilter !== "reg" && <button onClick={() => startCreate(false)} className="btn" style={{ borderColor: "#9A3412", color: "#9A3412" }}>＋ Unregistered PO</button>}</>) : null} />
+      <ReportExportControls range={reportRange} filename="po-register" sheet={{sheetName:"Purchase Orders", title:"PURCHASE ORDER REGISTER", headers:["Supplier","PO #","Demand #","Date","Delivery","Items","Total (Rs)","Status","GRR #","GRRs","Order placed by","Tax status"], colWidths:[34,12,12,14,14,10,18,20,22,8,24,18], rows:shown.map(p=>[p.supplierName,docNoLabel(p.poNo,p.registered),p.demandNo,fmtDate(p.date),fmtDate(p.expectedDate),parseItems<PoItem>(p.items).length,poGrandTotal(parseItems<PoItem>(p.items),p.discount),p.status==="closed"?"Closed":p.receivedAt?`Received ${fmtDate(String(p.receivedAt).slice(0,10))}`:"Pending",(p.grrs??[]).length?`${(p.grrs??[]).map(g=>g.label+(g.invoicePending?" (invoice pending)":"")).join(", ")}${p.status==="partial"?" · part done":""}`:"No GRR",(p.grrs??[]).length,p.orderPlacedBy,p.registered===true?"Registered":p.registered===false?"Unregistered":"Unmarked"])}} chips={<StatChip label="Purchase orders" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search PO, supplier, item…" />} sort={<SortBy options={PO_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? (open ? <button onClick={() => setOpen(false)} className="btn btn-primary">✕ Close</button> : <>{taxFilter !== "unreg" && <button onClick={() => startCreate(true)} className="btn btn-primary">＋ Registered PO</button>}{taxFilter !== "reg" && <button onClick={() => startCreate(false)} className="btn" style={{ borderColor: "#9A3412", color: "#9A3412" }}>＋ Unregistered PO</button>}</>) : null} />
       <div className="no-print" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
         <div className="tabs" role="tablist" aria-label="Goods received">
           {([["all", "All"], ["pending", "Pending"], ["received", "Received"], ["nogrr", "Received · no GRR"]] as const).map(([k, label]) => (
@@ -513,11 +513,11 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
       <div className="card fit-card">
         <table>
           <thead>
-            <tr><th>PO #</th><th>Demand #</th><th>Date</th><th>Supplier</th><th>Delivery</th><th className="num">Items</th><th>Tax status</th><th>Status</th><th>GRR</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr>
+            <tr><th>PO #</th><th>Demand #</th><th title="How many GRRs were made against the PO">GRRs</th><th>Date</th><th>Supplier</th><th>Delivery</th><th className="num">Items</th><th>Tax status</th><th>Status</th><th>GRR</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr>
           </thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{qs ? "No purchase orders match your search." : recvTab === "pending" ? "Nothing pending — every PO here is received." : recvTab === "received" ? "No PO marked received yet." : recvTab === "nogrr" ? "Every received PO has its GRR." : `No purchase orders${taxFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
+              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{qs ? "No purchase orders match your search." : recvTab === "pending" ? "Nothing pending — every PO here is received." : recvTab === "received" ? "No PO marked received yet." : recvTab === "nogrr" ? "Every received PO has its GRR." : `No purchase orders${taxFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
             ) : shown.map(p => (
               <tr
                 key={p.id}
@@ -527,6 +527,7 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
               >
                 <td style={{ fontWeight: 700, color: "var(--brand)" }}>#{docNoLabel(p.poNo, p.registered)}</td>
                 <td>{p.demandNo ? `#${p.demandNo}` : "—"}</td>
+                <td><CountCell n={p.grrs?.length ?? 0} /></td>
                 <td>{fmtDate(p.date)}</td>
                 <td>
                   <div>{p.supplierName || "—"}</div>
@@ -556,6 +557,13 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
       {marking && <MarkReceived p={marking} onClose={() => setMarking(null)} onSaved={() => { setMarking(null); router.refresh(); }} />}
     </div>
   );
+}
+
+// How many GRRs were made against it. One is the norm and shows plain; two or more stand out in green
+// ("2 GRRs") so they're easy to spot; none shows a grey 0.
+function CountCell({ n }: { n: number }) {
+  if (n >= 2) return <span title={`${n} GRRs made against it`} style={{ padding: "2px 9px", borderRadius: 999, background: "#dcf5dc", color: "#15803D", border: "1.5px solid #15803D", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" }}>{n} GRRs</span>;
+  return <span style={{ color: n ? "var(--text2)" : "var(--text3)", fontWeight: 600 }}>{n}</span>;
 }
 
 // The GRR(s) made against a PO, each opening its GRR, with "invoice pending" under one still waiting for the

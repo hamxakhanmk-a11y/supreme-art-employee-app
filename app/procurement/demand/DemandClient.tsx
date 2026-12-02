@@ -147,7 +147,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
 
   return (
     <div className="fade-up">
-      <ReportExportControls range={reportRange} filename="demand-register" sheet={{sheetName:"Demands", title:"MATERIAL DEMAND REGISTER", headers:["Material","Demand #","Date","Required by","Requested by","Department","Required for","Quantity","Remarks","Status","PO #"], colWidths:[34,12,14,14,22,22,24,12,30,14,16], rows:shown.flatMap(d=>{const lines=parseItems<DemandItem>(d.items);return (lines.length?lines:[blankItem(1)]).map(it=>[it.material,d.demandNo,fmtDate(d.date),fmtDate(d.requiredBy),d.demandBy,d.department,it.requiredFor,it.quantity,it.remarks,d.status==="cancelled"?`Cancelled ${fmtDate(d.cancelledAt)}${d.cancelReason?" — "+d.cancelReason:""}`:d.status,(d.pos??[]).length?(d.pos??[]).map(p=>p.label).join(", "):d.status==="cancelled"?"":"No PO"]);})}} chips={<StatChip label="Demands" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search number, person, item…" />} sort={<SortBy options={DEMAND_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? <button onClick={() => { resetForm(); setOpen(o => !o); }} className="btn btn-primary">{open ? "✕ Close" : "＋ New Demand"}</button> : null} />
+      <ReportExportControls range={reportRange} filename="demand-register" sheet={{sheetName:"Demands", title:"MATERIAL DEMAND REGISTER", headers:["Material","Demand #","Date","Required by","Requested by","Department","Required for","Quantity","Remarks","Status","PO #","POs"], colWidths:[34,12,14,14,22,22,24,12,30,14,16,8], rows:shown.flatMap(d=>{const lines=parseItems<DemandItem>(d.items);return (lines.length?lines:[blankItem(1)]).map(it=>[it.material,d.demandNo,fmtDate(d.date),fmtDate(d.requiredBy),d.demandBy,d.department,it.requiredFor,it.quantity,it.remarks,d.status==="cancelled"?`Cancelled ${fmtDate(d.cancelledAt)}${d.cancelReason?" — "+d.cancelReason:""}`:d.status,(d.pos??[]).length?(d.pos??[]).map(p=>p.label).join(", "):d.status==="cancelled"?"":"No PO",(d.pos??[]).length]);})}} chips={<StatChip label="Demands" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search number, person, item…" />} sort={<SortBy options={DEMAND_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? <button onClick={() => { resetForm(); setOpen(o => !o); }} className="btn btn-primary">{open ? "✕ Close" : "＋ New Demand"}</button> : null} />
 
       <div className="tabs no-print" role="tablist" aria-label="Purchase order" style={{ marginBottom: 10 }}>
         {([["all", "All"], ["nopo", "No PO"], ["po", "PO made"], ["cancelled", "Cancelled"]] as const).map(([k, label]) => (
@@ -194,13 +194,13 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
         <table>
           <thead>
             <tr>
-              <th>Demand #</th><th>Date</th><th>Required by</th><th>Demand by</th>
+              <th>Demand #</th><th title="How many POs were made against the demand">POs</th><th>Date</th><th>Required by</th><th>Demand by</th>
               <th>Department</th><th className="num">Items</th><th>Status</th><th>PO</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={9} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{q.trim() ? "No demands match your search." : poTab === "nopo" ? "Every demand here has a PO." : poTab === "po" ? "No PO made against a demand yet." : poTab === "cancelled" ? "No cancelled demands." : "No demands yet."}</td></tr>
+              <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{q.trim() ? "No demands match your search." : poTab === "nopo" ? "Every demand here has a PO." : poTab === "po" ? "No PO made against a demand yet." : poTab === "cancelled" ? "No cancelled demands." : "No demands yet."}</td></tr>
             ) : shown.map(d => (
               <tr
                 key={d.id}
@@ -209,6 +209,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
                 title="Tap to view / print this demand"
               >
                 <td style={{ fontWeight: 700, color: "var(--brand)" }}>#{d.demandNo}</td>
+                <td><CountCell n={d.pos?.length ?? 0} /></td>
                 <td>{fmtDate(d.date)}</td>
                 <td>{fmtDate(d.requiredBy)}</td>
                 <td>{d.demandBy || "—"}</td>
@@ -325,6 +326,13 @@ function ItemsGrid({ items, setItem, addRow, removeRow }: {
       <button onClick={addRow} className="btn btn-sm" style={{ marginTop: 8 }}>＋ Add row</button>
     </div>
   );
+}
+
+// How many POs were made against it. One is the norm and shows plain; two or more stand out in green
+// ("2 POs") so they're easy to spot; none shows a grey 0.
+function CountCell({ n }: { n: number }) {
+  if (n >= 2) return <span title={`${n} POs made against it`} style={{ padding: "2px 9px", borderRadius: 999, background: "#dcf5dc", color: "#15803D", border: "1.5px solid #15803D", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" }}>{n} POs</span>;
+  return <span style={{ color: n ? "var(--text2)" : "var(--text3)", fontWeight: 600 }}>{n}</span>;
 }
 
 // The PO(s) made against a demand, each opening its PO; or a red "No PO" while there is none.
