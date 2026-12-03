@@ -227,8 +227,8 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
   async function del(p: Po) {
     const label = docNoLabel(p.poNo, p.registered);
     const msg = p.registered === false
-      ? `Delete PO #${label}? Its GRR(s) will be deleted along with it.`
-      : `Delete PO #${label}?`;
+      ? `Delete PO #${label}? It moves to the Archive with its GRR(s), and can be restored from there.`
+      : `Delete PO #${label}? It moves to the Archive and can be restored from there.`;
     if (!confirm(msg)) return;
     const res = await fetch(`/api/procurement/pos/${p.id}`, { method: "DELETE" });
     if (res.ok) { router.refresh(); return; }

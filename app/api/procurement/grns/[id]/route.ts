@@ -5,6 +5,7 @@ import { grns } from "@/lib/schema";
 import { guardWrite, getSession } from "@/lib/auth";
 import { logActivity } from "@/lib/activity";
 import { ensureProcurementTables, recomputePoStatus, cleanInspection, docNoLabel } from "@/lib/procurement";
+import { archiveGrn } from "@/lib/procurementArchive";
 
 export const dynamic = "force-dynamic";
 
@@ -64,14 +65,15 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
 
   // Note the linked PO (if any) before deleting so we can reconcile it after.
   const [g] = await db.select({ poId: grns.poId, grnNo: grns.grnNo, poNo: grns.poNo, registered: grns.registered }).from(grns).where(eq(grns.id, grnId));
-  await db.delete(grns).where(eq(grns.id, grnId));
+  // Moved to the Archive, not erased: it can be restored from there.
+  if (!(await archiveGrn(grnId, guard))) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   // Deleting a GRN gives back its received quantities — the PO may drop from
   // received → partial, or partial → open, so recompute from what's left.
   await recomputePoStatus(g?.poId);
 
   await logActivity({ user: guard, action: "grn.delete", summary: g
-    ? `deleted GRR #${docNoLabel(g.grnNo, g.registered)}${g.poNo != null ? ` (for PO #${docNoLabel(g.poNo, g.registered)})` : ""}`
+    ? `deleted GRR #${docNoLabel(g.grnNo, g.registered)}${g.poNo != null ? ` (for PO #${docNoLabel(g.poNo, g.registered)})` : ""} — moved to the Archive`
     : `deleted a GRR (id ${id})` });
   return NextResponse.json({ ok: true });
 }

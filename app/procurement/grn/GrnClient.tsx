@@ -152,7 +152,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
     finally { setBusy(false); }
   }
   async function del(g: Grn) {
-    if (!confirm(`Delete GRR #${docNoLabel(g.grnNo, g.registered)}?`)) return;
+    if (!confirm(`Delete GRR #${docNoLabel(g.grnNo, g.registered)}? It moves to the Archive and can be restored from there.`)) return;
     const res = await fetch(`/api/procurement/grns/${g.id}`, { method: "DELETE" });
     if (res.ok) router.refresh(); else alert("Delete failed");
   }

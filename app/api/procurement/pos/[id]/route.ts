@@ -5,6 +5,7 @@ import { purchaseOrders, demands, grns } from "@/lib/schema";
 import { guardWrite, getSession } from "@/lib/auth";
 import { logActivity } from "@/lib/activity";
 import { ensureProcurementTables, poWholeDiscount, PO_DEFAULT_REMARKS, recomputePoStatus, syncSupplierFromPo, docNoLabel } from "@/lib/procurement";
+import { archivePo } from "@/lib/procurementArchive";
 
 export const dynamic = "force-dynamic";
 
@@ -94,15 +95,14 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
   //    received-goods records are never silently discarded.
   const linkedGrns = await db.select({ id: grns.id }).from(grns).where(eq(grns.poId, poId));
   if (linkedGrns.length) {
-    if (po.registered === false) {
-      await db.delete(grns).where(eq(grns.poId, poId));
-    } else {
+    if (po.registered !== false) {
       return NextResponse.json({
         error: `This PO has ${linkedGrns.length} GRR(s). Delete the GRR(s) first, then delete the PO.`,
       }, { status: 409 });
     }
   }
-  await db.delete(purchaseOrders).where(eq(purchaseOrders.id, poId));
+  // Moved to the Archive with its GRRs (an unregistered PO's go with it), not erased: it can be restored from there.
+  await archivePo(poId, guard);
 
   // Deleting a demand's only PO should re-open that demand so a new PO can be
   // raised for it. Only revert when no *other* PO still references the demand.
@@ -119,6 +119,6 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string 
   }
 
   await logActivity({ user: guard, action: "po.delete",
-    summary: `deleted PO #${docNoLabel(po.poNo, po.registered)}${po.supplierName ? ` (${po.supplierName.trim()})` : ""}${demandNote}${linkedGrns.length ? `; its ${linkedGrns.length === 1 ? "GRR was" : `${linkedGrns.length} GRRs were`} deleted with it` : ""}` });
+    summary: `deleted PO #${docNoLabel(po.poNo, po.registered)}${po.supplierName ? ` (${po.supplierName.trim()})` : ""}${demandNote} — moved to the Archive${linkedGrns.length ? `, with its ${linkedGrns.length === 1 ? "GRR" : `${linkedGrns.length} GRRs`}` : ""}` });
   return NextResponse.json({ ok: true });
 }

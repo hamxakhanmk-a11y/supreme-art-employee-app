@@ -129,7 +129,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
   }
 
   async function del(d: Demand) {
-    if (!confirm(`Delete Demand #${d.demandNo}?`)) return;
+    if (!confirm(`Delete Demand #${d.demandNo}? It moves to the Archive and can be restored from there.`)) return;
     const res = await fetch(`/api/procurement/demands/${d.id}`, { method: "DELETE" });
     if (res.ok) router.refresh(); else alert("Delete failed");
   }

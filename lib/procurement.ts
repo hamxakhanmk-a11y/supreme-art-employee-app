@@ -735,6 +735,21 @@ DO $$ BEGIN
     applied_at timestamp NOT NULL DEFAULT now()
   );
 
+  -- The Archive (Procurement → Archive): a deleted demand, PO or GRR is moved here whole (the row as JSON,
+  -- and a PO's GRRs deleted with it), so it can be restored; only the Super Admin deletes it for good.
+  -- The 'archive_v1' migration row marks when it went live: deletions before then were not kept.
+  CREATE TABLE IF NOT EXISTS procurement_archive (
+    id serial PRIMARY KEY,
+    kind varchar(10) NOT NULL,
+    doc_id integer NOT NULL,
+    data jsonb NOT NULL,
+    children jsonb NOT NULL DEFAULT '[]',
+    deleted_at timestamp NOT NULL DEFAULT now(),
+    deleted_by varchar(120) NOT NULL,
+    deleted_by_user_id integer
+  );
+  INSERT INTO procurement_migrations(key) VALUES ('archive_v1') ON CONFLICT (key) DO NOTHING;
+
   -- Each GRR inherits its PO's tax status (standalone GRRs stay unmarked).
   UPDATE grns g SET registered = p.registered
     FROM purchase_orders p

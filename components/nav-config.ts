@@ -143,6 +143,7 @@ export function getSubNav(path: string, module: string): SubNavItem[] {
         { href: "/procurement/demand", label: "Demand" },
         { href: "/procurement/po", label: "Purchase Order" },
         { href: "/procurement/grn", label: "GRR" },
+        { href: "/procurement/archive", label: "🗄 Archive", needs: ["demand.delete", "po.delete", "grn.delete"] },
         { href: "/reports/procurement", label: "📊 Report", variant: "report", needs: "reports.procurement" },
         { href: "/reports/procurement/suppliers", label: "📊 Supplier Directory", variant: "report", needs: SUPPLIER_KEYS },
       ];
