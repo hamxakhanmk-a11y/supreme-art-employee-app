@@ -6,7 +6,7 @@ import { getSession } from "@/lib/auth";
 import { ensureProcurementTables, parseItems, docNoLabel, fmtDate, type DemandItem, type PoItem, type GrnItem } from "@/lib/procurement";
 import { listArchive, archiveSince, archiveLabel, KIND_LABEL, type ArchiveKind } from "@/lib/procurementArchive";
 import type { ModuleKey } from "@/lib/permissions";
-import ArchiveClient, { type ArchiveItem, type PastDeletion } from "./ArchiveClient";
+import ArchiveClient, { type ArchiveItem } from "./ArchiveClient";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +49,7 @@ export default async function ArchivePage() {
     }
     const at = new Date(a.deletedAt + "Z");
     return { id: a.id, kind: a.kind, label: archiveLabel(a.kind, d), date, dateText: fmtDate(date), details, lines,
-      deletedOn: karachi(at), deletedDay: karachiDay(at), deletedBy: a.deletedBy };
+      deletedOn: karachi(at), deletedDay: karachiDay(at), deletedAt: at.toISOString(), deletedBy: a.deletedBy, erased: false };
   });
 
   // Deleted before the Archive went live: the document is gone; the Activity Log line is what is left of it.
@@ -58,11 +58,28 @@ export default async function ArchivePage() {
   const log = actions.length ? await db.select().from(activityLog)
     .where(and(inArray(activityLog.action, actions), gte(activityLog.createdAt, new Date(`${PAST_FROM}T00:00:00+05:00`)), lt(activityLog.createdAt, sinceAt)))
     .orderBy(desc(activityLog.createdAt)) : [];
-  const past: PastDeletion[] = log.map(l => ({
-    id: l.id, kind: l.action.split(".")[0] as ArchiveKind, what: l.summary, by: l.userName,
-    deletedOn: karachi(new Date(l.createdAt)), deletedDay: karachiDay(new Date(l.createdAt)),
-  }));
+  // They sit in the same list, by when they were deleted, with what the log line says of them and no Restore.
+  for (const l of log) {
+    const kind = l.action.split(".")[0] as ArchiveKind;
+    const { label, details } = fromLogLine(kind, l.summary);
+    const at = new Date(l.createdAt);
+    items.push({ id: -l.id, kind, label, date: "", dateText: "", details, lines: [],
+      deletedOn: karachi(at), deletedDay: karachiDay(at), deletedAt: at.toISOString(), deletedBy: l.userName, erased: true });
+  }
+  items.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt) || b.id - a.id);
 
-  return <ArchiveClient items={items} past={past} kinds={kinds} canRestore={canRestore} canPurge={user?.role === "superadmin"}
-    kindLabel={KIND_LABEL} pastFrom={fmtDate(PAST_FROM)} pastTo={since ? fmtDate(karachiDay(sinceAt)) : "today"} />;
+  return <ArchiveClient items={items} kinds={kinds} canRestore={canRestore} canPurge={user?.role === "superadmin"} kindLabel={KIND_LABEL} />;
+}
+
+// "deleted GRR #15089 (for PO #10096)" → GRR #15089 · for PO #10096; "deleted Demand (id 231)" → Demand · number
+// not recorded (id 231) — older deletions were logged by the internal id only.
+function fromLogLine(kind: ArchiveKind, summary: string): { label: string; details: string } {
+  const rest = summary.replace(/^.*?deleted\s+(a\s+)?(Demand|PO|GRR|GRN)\b\s*/i, "");
+  const no = /^#\s*(\d+u?)\b\s*/.exec(rest);
+  let details = (no ? rest.slice(no[0].length) : rest).trim().replace(/\s*—\s*moved to the Archive.*$/, "");
+  const wrapped = /^\(([^()]*)\)$/.exec(details);
+  if (wrapped) details = wrapped[1];
+  else details = details.replace(/^\(([^()]*)\)\s*/, "$1 ");
+  if (!no) details = /^id \d+$/.test(details) ? `number not recorded (${details})` : details;
+  return { label: `${KIND_LABEL[kind]}${no ? ` #${no[1]}` : ""}`, details: details.trim() };
 }
