@@ -4,6 +4,7 @@ import {
   ensureProcurementTables, parseItems, computePoReceipts, docNoLabel, parseInspection, posByDemand, grrInvoicePending, fmtDate,
   type PoItem, type GrnItem, type DemandItem,
 } from "@/lib/procurement";
+import { loadDeletedPos, deletedPoText } from "@/lib/procurementTrace";
 import ProcurementReportClient, { type MasterRow, type GrrRef } from "./ProcurementReportClient";
 import { requireModule } from "@/lib/pageGuard";
 import { karachiNow } from "@/lib/gateTime";
@@ -34,6 +35,7 @@ export default async function ProcurementReportPage({ searchParams }: { searchPa
 
   const demandById = new Map(ds.map(d => [d.id, d]));
   const posOf = posByDemand(ds, ps);
+  const deletedPos = await loadDeletedPos(ds, ps);   // demands whose PO the Activity Log shows deleted
   const demandOfPo = new Map<number, (typeof ds)[number]>();
   for (const [demandId, list] of posOf) for (const p of list) demandOfPo.set(p.id, demandById.get(demandId)!);
   const grnsOf = new Map<number, (typeof gs)[number][]>();
@@ -103,7 +105,7 @@ export default async function ProcurementReportPage({ searchParams }: { searchPa
     const items = parseItems<DemandItem>(d.items).filter(it => (it.material || "").trim());
     const base = { supplier: "", demandNo: String(d.demandNo), demandId: d.id, demandDate: day(d.date),
       poNo: "", poId: null, poDate: "", date: day(d.date), grns: [], status: d.status === "cancelled" ? "cancelled" as const : "nopo" as const,
-      poDeleted: d.status === "ordered",   // marked Ordered, its PO since deleted
+      deletedPo: deletedPos.has(d.id) ? deletedPoText(deletedPos.get(d.id)!, fmtDate) : undefined,
       cancelNote: d.status === "cancelled" ? [d.cancelledAt ? `Cancelled ${fmtDate(day(d.cancelledAt))}` : "Cancelled", d.cancelledBy ? `by ${d.cancelledBy}` : "", d.cancelReason ? `— ${d.cancelReason}` : ""].filter(Boolean).join(" ") : undefined };
     if (!items.length) rows.push({ ...base, description: "" });
     for (const it of items) rows.push({ ...base, description: it.quantity ? `${it.material} (${it.quantity})` : it.material });

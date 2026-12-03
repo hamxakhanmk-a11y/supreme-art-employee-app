@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { purchaseOrders, demands } from "@/lib/schema";
 import { guardWrite, getSession } from "@/lib/auth";
 import { logActivity } from "@/lib/activity";
-import { ensureProcurementTables, poWholeDiscount, PO_DEFAULT_REMARKS, nextPoNo, syncSupplierFromPo } from "@/lib/procurement";
+import { ensureProcurementTables, poWholeDiscount, PO_DEFAULT_REMARKS, nextPoNo, syncSupplierFromPo, docNoLabel } from "@/lib/procurement";
 
 export const dynamic = "force-dynamic";
 
@@ -91,7 +91,8 @@ export async function POST(req: Request) {
 
   await logActivity({
     user: guard, action: "po.create",
-    summary: `created PO #${poNo}${demandNo ? ` (from Demand #${demandNo})` : ""}`,
+    // "(from Demand #N)" is read back by lib/procurementTrace.ts to trace a demand's PO — keep that wording.
+    summary: `created PO #${docNoLabel(poNo, registered)}${b.supplierName ? ` for ${String(b.supplierName).trim()}` : ""}${demandNo ? ` (from Demand #${demandNo})` : ""}`,
   });
   return NextResponse.json({ po: row });
 }

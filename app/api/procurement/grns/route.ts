@@ -77,7 +77,7 @@ export async function POST(req: Request) {
 
   await logActivity({
     user: guard, action: "grn.create",
-    summary: `created GRN #${grnNo}${poNo ? ` (for PO #${poNo})` : ""}`,
+    summary: `created GRR #${grnNo}${poNo ? ` (for PO #${poNo})` : ""}`,
   });
   return NextResponse.json({ grn: row });
 }

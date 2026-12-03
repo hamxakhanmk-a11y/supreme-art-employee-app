@@ -10,6 +10,7 @@
 import { db } from "./db";
 import { demands, purchaseOrders, grns } from "./schema";
 import { ensureProcurementTables, posByDemand, docNoLabel, fmtDate } from "./procurement";
+import { loadDeletedPos, deletedPoText } from "./procurementTrace";
 
 export type DocRef = { kind: "demand" | "po" | "grr"; id: number; no: string; date: string; note?: string };
 export type CheckLine = {
@@ -44,7 +45,7 @@ export type CheckGrr = { id: number; grnNo: number; registered: boolean | null; 
 const day = (d: unknown) => (d == null ? "" : String(d).slice(0, 10));
 
 /** The tally itself, from the three lists. Pure — the loader below feeds it from the database. */
-export function reconcile(from: string, to: string, ds: CheckDemand[], ps: CheckPo[], gs: CheckGrr[]): ProcurementCheck {
+export function reconcile(from: string, to: string, ds: CheckDemand[], ps: CheckPo[], gs: CheckGrr[], deletedPoLabel: Map<number, string> = new Map()): ProcurementCheck {
   const inRange = (d: string) => !!d && d >= from && d <= to;
   const dRef = (d: CheckDemand, note?: string): DocRef => ({ kind: "demand", id: d.id, no: `#${d.demandNo}`, date: day(d.date), ...(note ? { note } : {}) });
   const pRef = (p: CheckPo, note?: string): DocRef => ({ kind: "po", id: p.id, no: `#${docNoLabel(p.poNo, p.registered)}`, date: day(p.date), ...(note ? { note } : {}) });
@@ -85,7 +86,7 @@ export function reconcile(from: string, to: string, ds: CheckDemand[], ps: Check
     lines: [
       { key: "d-raised", op: "start", label: "Demands raised", hint: "Demands dated in the period", count: demandsIn.length, items: [] },
       { key: "d-cancelled", op: "minus", label: "Cancelled", hint: "Cancelled on the Demand tab, no PO made", count: cancelledNoPo.length, items: cancelledNoPo.map(d => dRef(d)).sort(byDate) },
-      { key: "d-nopo", op: "minus", label: "No PO yet", hint: "No PO made against them yet", count: noPo.length, items: noPo.map(d => dRef(d, d.status === "closed" ? "closed" : d.status === "ordered" ? "PO deleted" : undefined)).sort(byDate) },
+      { key: "d-nopo", op: "minus", label: "No PO yet", hint: "No PO made against them yet", count: noPo.length, items: noPo.map(d => dRef(d, d.status === "closed" ? "closed" : deletedPoLabel.get(d.id))).sort(byDate) },
       { key: "d-withpo", op: "equals", label: "Demands with a PO", hint: "", count: withPo.length, items: [] },
       { key: "d-extra", op: "plus", label: "Extra POs", hint: "Demands with more than one PO — each PO after the first", count: extraPos,
         items: multiPo.map(d => dRef(d, `${posOf(d).length} POs: ${posOf(d).map(p => "#" + docNoLabel(p.poNo, p.registered)).join(", ")}`)).sort(byDate) },
@@ -176,8 +177,10 @@ export async function procurementCheck(from: string, to: string): Promise<Procur
       demandId: purchaseOrders.demandId, demandNo: purchaseOrders.demandNo, receivedAt: purchaseOrders.receivedAt }).from(purchaseOrders),
     db.select({ id: grns.id, grnNo: grns.grnNo, registered: grns.registered, date: grns.date, poId: grns.poId }).from(grns),
   ]);
+  const deleted = await loadDeletedPos(ds, ps);   // a demand whose PO the Activity Log shows deleted
   return reconcile(from, to,
     ds.map(d => ({ ...d, date: day(d.date) })),
     ps.map(p => ({ ...p, date: day(p.date), receivedAt: p.receivedAt ? day(p.receivedAt) : null })),
-    gs.map(g => ({ ...g, date: day(g.date) })));
+    gs.map(g => ({ ...g, date: day(g.date) })),
+    new Map([...deleted].map(([id, list]) => [id, deletedPoText(list, fmtDate).label])));
 }
