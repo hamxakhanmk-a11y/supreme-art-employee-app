@@ -103,6 +103,7 @@ export default async function ProcurementReportPage({ searchParams }: { searchPa
     const items = parseItems<DemandItem>(d.items).filter(it => (it.material || "").trim());
     const base = { supplier: "", demandNo: String(d.demandNo), demandId: d.id, demandDate: day(d.date),
       poNo: "", poId: null, poDate: "", date: day(d.date), grns: [], status: d.status === "cancelled" ? "cancelled" as const : "nopo" as const,
+      poDeleted: d.status === "ordered",   // marked Ordered, its PO since deleted
       cancelNote: d.status === "cancelled" ? [d.cancelledAt ? `Cancelled ${fmtDate(day(d.cancelledAt))}` : "Cancelled", d.cancelledBy ? `by ${d.cancelledBy}` : "", d.cancelReason ? `— ${d.cancelReason}` : ""].filter(Boolean).join(" ") : undefined };
     if (!items.length) rows.push({ ...base, description: "" });
     for (const it of items) rows.push({ ...base, description: it.quantity ? `${it.material} (${it.quantity})` : it.material });

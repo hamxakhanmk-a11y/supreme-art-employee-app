@@ -85,7 +85,7 @@ export function reconcile(from: string, to: string, ds: CheckDemand[], ps: Check
     lines: [
       { key: "d-raised", op: "start", label: "Demands raised", hint: "Demands dated in the period", count: demandsIn.length, items: [] },
       { key: "d-cancelled", op: "minus", label: "Cancelled", hint: "Cancelled on the Demand tab, no PO made", count: cancelledNoPo.length, items: cancelledNoPo.map(d => dRef(d)).sort(byDate) },
-      { key: "d-nopo", op: "minus", label: "No PO yet", hint: "No PO made against them yet", count: noPo.length, items: noPo.map(d => dRef(d, d.status === "closed" ? "closed" : undefined)).sort(byDate) },
+      { key: "d-nopo", op: "minus", label: "No PO yet", hint: "No PO made against them yet", count: noPo.length, items: noPo.map(d => dRef(d, d.status === "closed" ? "closed" : d.status === "ordered" ? "PO deleted" : undefined)).sort(byDate) },
       { key: "d-withpo", op: "equals", label: "Demands with a PO", hint: "", count: withPo.length, items: [] },
       { key: "d-extra", op: "plus", label: "Extra POs", hint: "Demands with more than one PO — each PO after the first", count: extraPos,
         items: multiPo.map(d => dRef(d, `${posOf(d).length} POs: ${posOf(d).map(p => "#" + docNoLabel(p.poNo, p.registered)).join(", ")}`)).sort(byDate) },

@@ -30,6 +30,7 @@ export interface MasterRow {
   grns: GrrRef[];           // the GRR(s) that received this line
   status: "received" | "partial" | "none" | "nopo" | "cancelled";
   cancelNote?: string;      // a cancelled demand: when, by whom, why
+  poDeleted?: boolean;      // a "nopo" demand marked Ordered: its PO was deleted
   date: string;             // the row's date for sorting: the PO's, else the demand's or GRR's
 }
 
@@ -107,7 +108,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
     description: { label: "Description", kind: "search", get: r => r.description },
     supplier: { label: "Supplier", kind: "list", get: r => r.supplier },
     demandNo: { label: "Demand #", kind: "search", get: r => (r.demandNo ? `#${r.demandNo}` : "") },
-    poNo: { label: "PO #", kind: "search", get: r => (r.poNo ? `#${r.poNo}` : r.status === "nopo" ? "No PO" : r.status === "cancelled" ? "Cancelled" : "") },
+    poNo: { label: "PO #", kind: "search", get: r => (r.poNo ? `#${r.poNo}` : r.status === "nopo" ? (r.poDeleted ? "PO deleted" : "No PO") : r.status === "cancelled" ? "Cancelled" : "") },
     grr: { label: "GRR #", kind: "search", get: r => (r.grns.length ? r.grns.map(g => `#${g.label}`) : r.poId != null ? "No GRR" : "") },
     gatePass: { label: "Gate Pass No", kind: "search", get: r => r.grns.map(g => g.gatePass) },
     invNo: { label: "Invoice No", kind: "search", get: r => r.grns.map(g => (g.invoicePending ? "Pending" : g.invNo)) },
@@ -132,7 +133,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
         letterhead: { ...meta, company, logoUrl: "/logo-urdu.png" },
         headers: ["Description", "Supplier", "Demand No", "Demand Date", "PO No", "PO Date", "GRR No", "GRR Date", "Gate Pass No", "Invoice No", "DC No", "QC", "Status"],
         rows: shown.map(r => [
-          r.description, r.supplier, r.demandNo, r.demandDate ? fmtDate(r.demandDate) : "", r.poNo || (r.status === "nopo" ? "No PO" : r.status === "cancelled" ? "Cancelled" : ""), r.poDate ? fmtDate(r.poDate) : "",
+          r.description, r.supplier, r.demandNo, r.demandDate ? fmtDate(r.demandDate) : "", r.poNo || (r.status === "nopo" ? (r.poDeleted ? "PO deleted" : "No PO") : r.status === "cancelled" ? "Cancelled" : ""), r.poDate ? fmtDate(r.poDate) : "",
           r.grns.map(g => g.label).join(", "),
           r.grns.map(g => fmtDate(g.date)).join(", "),
           r.grns.map(g => g.gatePass).filter(Boolean).join(", "),
@@ -241,7 +242,9 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
                     {r.poId != null
                       ? <><Link href={`/procurement/po/${r.poId}?ref=report`} className="doc-link" style={{ fontWeight: 700 }}>#{r.poNo}</Link>
                           {r.poDate && <div className="doc-date">{fmtDate(r.poDate)}</div>}</>
-                      : r.status === "nopo" ? <span style={{ color: "#6D28D9", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>No PO</span>
+                      : r.status === "nopo" ? (r.poDeleted
+                        ? <span title="Marked Ordered, but no PO is linked to it any more — its PO was deleted" style={{ color: "#9A3412", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>PO deleted</span>
+                        : <span style={{ color: "#6D28D9", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>No PO</span>)
                       : r.status === "cancelled" ? <span style={{ color: "#475569", fontWeight: 700, fontSize: 12, whiteSpace: "nowrap" }}>Cancelled</span> : "—"}
                   </td>
                   <td>
