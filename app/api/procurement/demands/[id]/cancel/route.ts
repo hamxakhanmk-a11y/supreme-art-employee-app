@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { eq, or, and, isNull, sql } from "drizzle-orm";
+import { eq, or, and, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { demands, purchaseOrders } from "@/lib/schema";
 import { guardWrite } from "@/lib/auth";
@@ -16,10 +16,10 @@ async function loadDemand(raw: string) {
   return d ?? null;
 }
 
-// POs made against the demand: from the picker (its id) or with its number typed by hand.
+// POs made against the demand and not cancelled: from the picker (its id) or with its number typed by hand.
 async function poCount(d: { id: number; demandNo: number }) {
   const [{ n }] = await db.select({ n: sql<number>`COUNT(*)::int` }).from(purchaseOrders)
-    .where(or(eq(purchaseOrders.demandId, d.id), and(isNull(purchaseOrders.demandId), eq(purchaseOrders.demandNo, d.demandNo))));
+    .where(and(ne(purchaseOrders.status, "cancelled"), or(eq(purchaseOrders.demandId, d.id), and(isNull(purchaseOrders.demandId), eq(purchaseOrders.demandNo, d.demandNo)))));
   return Number(n);
 }
 
@@ -32,7 +32,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const d = await loadDemand((await ctx.params).id);
   if (!d) return NextResponse.json({ error: "Demand not found" }, { status: 404 });
   if (d.status === "cancelled") return NextResponse.json({ error: "It's already cancelled." }, { status: 400 });
-  if (await poCount(d) > 0) return NextResponse.json({ error: `A PO has been made against Demand #${d.demandNo} — it can't be cancelled.` }, { status: 400 });
+  if (await poCount(d) > 0) return NextResponse.json({ error: `A PO has been made against Demand #${d.demandNo} — cancel the PO on the PO tab first.` }, { status: 400 });
   const b = await req.json().catch(() => ({}));
   const reason = String(b.reason ?? "").trim().slice(0, 500) || null;
   const today = karachiNow().date;

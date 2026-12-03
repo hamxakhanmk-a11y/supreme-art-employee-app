@@ -33,6 +33,9 @@ export async function POST(req: Request) {
   if (b.poId) {
     const [p] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, Number(b.poId)));
     if (p) {
+      if (p.status === "cancelled") {
+        return NextResponse.json({ error: `PO #${docNoLabel(p.poNo, p.registered)} is cancelled — restore it on the PO tab first.` }, { status: 400 });
+      }
       if (!p.receivedAt) {
         return NextResponse.json({ error: `PO #${docNoLabel(p.poNo, p.registered)} isn't marked received yet — mark it received on the PO tab when the goods arrive, then make its GRR.` }, { status: 400 });
       }

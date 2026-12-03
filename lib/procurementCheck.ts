@@ -35,11 +35,11 @@ export type ProcurementCheck = {
   demandToPo: Ledger;
   poToGrr: Ledger;
   issues: CheckIssue[];
-  tabs: { demands: number; demandsWithPo: number; demandsNoPo: number; demandsCancelled: number; pos: number; posPending: number; posReceived: number; grrs: number };
+  tabs: { demands: number; demandsWithPo: number; demandsNoPo: number; demandsCancelled: number; pos: number; posPending: number; posReceived: number; posCancelled: number; grrs: number };
 };
 
 export type CheckDemand = { id: number; demandNo: number; date: string; status: string };
-export type CheckPo = { id: number; poNo: number; registered: boolean | null; date: string; demandId: number | null; demandNo: number | null; receivedAt: string | null };
+export type CheckPo = { id: number; poNo: number; registered: boolean | null; date: string; demandId: number | null; demandNo: number | null; receivedAt: string | null; status?: string };
 export type CheckGrr = { id: number; grnNo: number; registered: boolean | null; date: string; poId: number | null };
 
 const day = (d: unknown) => (d == null ? "" : String(d).slice(0, 10));
@@ -52,14 +52,19 @@ export function reconcile(from: string, to: string, ds: CheckDemand[], ps: Check
   const gRef = (g: CheckGrr, note?: string): DocRef => ({ kind: "grr", id: g.id, no: `#${docNoLabel(g.grnNo, g.registered)}`, date: day(g.date), ...(note ? { note } : {}) });
   const byDate = (a: DocRef, b: DocRef) => a.date.localeCompare(b.date) || a.no.localeCompare(b.no, undefined, { numeric: true });
 
-  // ---- links, exactly as the tabs make them
+  // ---- links, exactly as the tabs make them. A PO cancelled on the PO tab stays a PO (it is on the PO list and
+  // in its count) but no longer serves its demand: the demand side counts only the live ones, as the Demand tab does.
+  const isCancelledPo = (p: CheckPo) => p.status === "cancelled";
   const demandById = new Map(ds.map(d => [d.id, d]));
-  const linked = posByDemand(ds, ps);                       // demand id → its POs (ids of missing demands too)
+  const linked = posByDemand(ds, ps.filter(p => !isCancelledPo(p)));   // demand id → its live POs (ids of missing demands too)
+  const linkedAll = posByDemand(ds, ps);
   const posOf = (d: CheckDemand) => linked.get(d.id) ?? [];
-  const demandOfPo = new Map<number, CheckDemand>();
-  for (const [demandId, list] of linked) {
+  const cancelledPosOf = (d: CheckDemand) => (linkedAll.get(d.id) ?? []).filter(isCancelledPo);
+  const demandOfPo = new Map<number, CheckDemand>();      // live POs only
+  const demandOfAnyPo = new Map<number, CheckDemand>();
+  for (const [demandId, list] of linkedAll) {
     const d = demandById.get(demandId);
-    if (d) for (const p of list) demandOfPo.set(p.id, d);
+    if (d) for (const p of list) { demandOfAnyPo.set(p.id, d); if (!isCancelledPo(p)) demandOfPo.set(p.id, d); }
   }
   const poById = new Map(ps.map(p => [p.id, p]));
   const grrsOf = new Map<number, CheckGrr[]>();
@@ -77,16 +82,19 @@ export function reconcile(from: string, to: string, ds: CheckDemand[], ps: Check
   const posOfDemandsIn = withPo.flatMap(d => posOf(d).map(p => ({ p, d })));
   const posOutside = posOfDemandsIn.filter(x => !inRange(day(x.p.date)));
   const posIn = ps.filter(p => inRange(day(p.date)));
-  const posInForOtherDemands = posIn.filter(p => { const d = demandOfPo.get(p.id); return !!d && !inRange(day(d.date)); });
-  const posInNoDemand = posIn.filter(p => !demandOfPo.has(p.id));
-  const poComputed = withPo.length + extraPos - posOutside.length + posInForOtherDemands.length + posInNoDemand.length;
+  const livePosIn = posIn.filter(p => !isCancelledPo(p));
+  const cancelledPosIn = posIn.filter(isCancelledPo);
+  const posInForOtherDemands = livePosIn.filter(p => { const d = demandOfPo.get(p.id); return !!d && !inRange(day(d.date)); });
+  const posInNoDemand = livePosIn.filter(p => !demandOfPo.has(p.id));
+  const poComputed = withPo.length + extraPos - posOutside.length + posInForOtherDemands.length + posInNoDemand.length + cancelledPosIn.length;
+  const cancelledNote = (d: CheckDemand) => { const c = cancelledPosOf(d); return c.length ? `PO ${c.map(p => "#" + docNoLabel(p.poNo, p.registered)).join(", ")} cancelled` : undefined; };
 
   const demandToPo: Ledger = {
     title: "Demand → PO",
     lines: [
       { key: "d-raised", op: "start", label: "Demands raised", hint: "Demands dated in the period", count: demandsIn.length, items: [] },
-      { key: "d-cancelled", op: "minus", label: "Cancelled", hint: "Cancelled on the Demand tab, no PO made", count: cancelledNoPo.length, items: cancelledNoPo.map(d => dRef(d)).sort(byDate) },
-      { key: "d-nopo", op: "minus", label: "No PO yet", hint: "No PO made against them yet", count: noPo.length, items: noPo.map(d => dRef(d, d.status === "closed" ? "closed" : deletedPoLabel.get(d.id))).sort(byDate) },
+      { key: "d-cancelled", op: "minus", label: "Cancelled", hint: "Cancelled on the Demand tab, no PO made", count: cancelledNoPo.length, items: cancelledNoPo.map(d => dRef(d, cancelledNote(d))).sort(byDate) },
+      { key: "d-nopo", op: "minus", label: "No PO yet", hint: "No PO made against them yet", count: noPo.length, items: noPo.map(d => dRef(d, d.status === "closed" ? "closed" : cancelledNote(d) ?? deletedPoLabel.get(d.id))).sort(byDate) },
       { key: "d-withpo", op: "equals", label: "Demands with a PO", hint: "", count: withPo.length, items: [] },
       { key: "d-extra", op: "plus", label: "Extra POs", hint: "Demands with more than one PO — each PO after the first", count: extraPos,
         items: multiPo.map(d => dRef(d, `${posOf(d).length} POs: ${posOf(d).map(p => "#" + docNoLabel(p.poNo, p.registered)).join(", ")}`)).sort(byDate) },
@@ -96,6 +104,8 @@ export function reconcile(from: string, to: string, ds: CheckDemand[], ps: Check
         items: posInForOtherDemands.map(p => { const d = demandOfPo.get(p.id)!; return pRef(p, `for Demand #${d.demandNo} (${fmtDate(day(d.date))})`); }).sort(byDate) },
       { key: "d-nodemand", op: "plus", label: "POs with no demand", hint: "POs dated in the period not made against any demand on the list", count: posInNoDemand.length,
         items: posInNoDemand.map(p => pRef(p, p.demandId != null || p.demandNo != null ? `Demand #${p.demandNo ?? "?"} isn't on the list` : undefined)).sort(byDate) },
+      { key: "d-cancelledpo", op: "plus", label: "Cancelled POs", hint: "POs dated in the period, cancelled on the PO tab — their demands count as having no PO", count: cancelledPosIn.length,
+        items: cancelledPosIn.map(p => { const d = demandOfAnyPo.get(p.id); return pRef(p, d ? `for Demand #${d.demandNo}` : undefined); }).sort(byDate) },
       { key: "d-end", op: "equals", label: "POs placed", hint: "", count: poComputed, items: [] },
     ],
     computed: poComputed,
@@ -107,8 +117,9 @@ export function reconcile(from: string, to: string, ds: CheckDemand[], ps: Check
   // ================= PO → GRR =================
   const hasGrr = (p: CheckPo) => grrsOfPo(p).length > 0;
   const withGrr = posIn.filter(hasGrr);
-  const pending = posIn.filter(p => !hasGrr(p) && !p.receivedAt);
-  const receivedNoGrr = posIn.filter(p => !hasGrr(p) && !!p.receivedAt);
+  const cancelledNoGrr = posIn.filter(p => !hasGrr(p) && isCancelledPo(p));
+  const pending = posIn.filter(p => !hasGrr(p) && !p.receivedAt && !isCancelledPo(p));
+  const receivedNoGrr = posIn.filter(p => !hasGrr(p) && !!p.receivedAt && !isCancelledPo(p));
   const multiGrr = withGrr.filter(p => grrsOfPo(p).length > 1);
   const extraGrrs = multiGrr.reduce((s, p) => s + grrsOfPo(p).length - 1, 0);
   const grrsOfPosIn = withGrr.flatMap(p => grrsOfPo(p).map(g => ({ g, p })));
@@ -122,6 +133,7 @@ export function reconcile(from: string, to: string, ds: CheckDemand[], ps: Check
     title: "PO → GRR",
     lines: [
       { key: "p-placed", op: "start", label: "POs placed", hint: "POs dated in the period", count: posIn.length, items: [] },
+      { key: "p-cancelled", op: "minus", label: "Cancelled", hint: "Cancelled on the PO tab — no GRR will come", count: cancelledNoGrr.length, items: cancelledNoGrr.map(p => pRef(p)).sort(byDate) },
       { key: "p-pending", op: "minus", label: "Pending — goods not in", hint: "Not marked received, no GRR", count: pending.length, items: pending.map(p => pRef(p)).sort(byDate) },
       { key: "p-nogrr", op: "minus", label: "Received, no GRR yet", hint: "Marked received on the PO tab, GRR not made", count: receivedNoGrr.length,
         items: receivedNoGrr.map(p => pRef(p, `received ${fmtDate(day(p.receivedAt))}`)).sort(byDate) },
@@ -147,7 +159,7 @@ export function reconcile(from: string, to: string, ds: CheckDemand[], ps: Check
     { key: "i-cancelled-po", label: "Cancelled demand with a PO", hint: "Cancelled, yet a PO is linked to it (its number typed on a PO)",
       items: demandsIn.filter(d => d.status === "cancelled" && hasPo(d)).map(d => dRef(d, `PO ${posOf(d).map(p => "#" + docNoLabel(p.poNo, p.registered)).join(", ")}`)) },
     { key: "i-missing-demand", label: "PO refers to a demand that isn't on the list", hint: "The demand it names was deleted, or its number was typed wrong",
-      items: posIn.filter(p => !demandOfPo.has(p.id) && (p.demandId != null || p.demandNo != null)).map(p => pRef(p, `Demand #${p.demandNo ?? "?"}`)) },
+      items: posIn.filter(p => !demandOfAnyPo.has(p.id) && (p.demandId != null || p.demandNo != null)).map(p => pRef(p, `Demand #${p.demandNo ?? "?"}`)) },
     { key: "i-grr-not-received", label: "PO with a GRR but not marked received", hint: "Has a GRR, yet shows as Pending on the PO tab",
       items: posIn.filter(p => hasGrr(p) && !p.receivedAt).map(p => pRef(p)) },
     { key: "i-missing-po", label: "GRR whose PO isn't on the list", hint: "Its PO was deleted",
@@ -162,8 +174,9 @@ export function reconcile(from: string, to: string, ds: CheckDemand[], ps: Check
       demandsNoPo: demandsIn.filter(d => !hasPo(d) && d.status !== "cancelled").length,
       demandsCancelled: demandsIn.filter(d => d.status === "cancelled").length,
       pos: posIn.length,
-      posPending: posIn.filter(p => !p.receivedAt).length,
-      posReceived: posIn.filter(p => !!p.receivedAt).length,
+      posPending: posIn.filter(p => !p.receivedAt && !isCancelledPo(p)).length,
+      posReceived: posIn.filter(p => !!p.receivedAt && !isCancelledPo(p)).length,
+      posCancelled: cancelledPosIn.length,
       grrs: grrsIn.length,
     },
   };
@@ -174,7 +187,7 @@ export async function procurementCheck(from: string, to: string): Promise<Procur
   const [ds, ps, gs] = await Promise.all([
     db.select({ id: demands.id, demandNo: demands.demandNo, date: demands.date, status: demands.status }).from(demands),
     db.select({ id: purchaseOrders.id, poNo: purchaseOrders.poNo, registered: purchaseOrders.registered, date: purchaseOrders.date,
-      demandId: purchaseOrders.demandId, demandNo: purchaseOrders.demandNo, receivedAt: purchaseOrders.receivedAt }).from(purchaseOrders),
+      demandId: purchaseOrders.demandId, demandNo: purchaseOrders.demandNo, receivedAt: purchaseOrders.receivedAt, status: purchaseOrders.status }).from(purchaseOrders),
     db.select({ id: grns.id, grnNo: grns.grnNo, registered: grns.registered, date: grns.date, poId: grns.poId }).from(grns),
   ]);
   const deleted = await loadDeletedPos(ds, ps);   // a demand whose PO the Activity Log shows deleted

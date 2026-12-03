@@ -34,6 +34,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const poDate = String(p.date).slice(0, 10);
   if (date < poDate) return NextResponse.json({ error: `The PO is dated ${fmtDate(poDate)} — the goods can't have arrived before it.` }, { status: 400 });
   if (p.status === "closed") return NextResponse.json({ error: "This PO is closed." }, { status: 400 });
+  if (p.status === "cancelled") return NextResponse.json({ error: "This PO is cancelled — restore it first." }, { status: 400 });
   await db.update(purchaseOrders).set({ receivedAt: date, receivedBy: guard.name, receivedMarkedAt: new Date() }).where(eq(purchaseOrders.id, p.id));
   await logActivity({ user: guard, action: "po.receive", summary: `marked PO #${docNoLabel(p.poNo, p.registered)}${p.supplierName ? ` (${p.supplierName})` : ""} received on ${fmtDate(date)} — its GRR can be made now` });
   return NextResponse.json({ ok: true });

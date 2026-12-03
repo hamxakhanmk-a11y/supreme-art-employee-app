@@ -456,7 +456,7 @@ export function poStatusFrom(receipts: PoLineReceipt[]): "open" | "partial" | "r
 export async function recomputePoStatus(poId: number | null | undefined) {
   if (!poId) return;
   const [po] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, poId));
-  if (!po || po.status === "closed") return;
+  if (!po || po.status === "closed" || po.status === "cancelled") return;
   const gs = await db.select({ items: grns.items }).from(grns).where(eq(grns.poId, poId));
   const poItems = parseItems<PoItem>(po.items);
   const grnItems = gs.flatMap(g => parseItems<GrnItem>(g.items));
@@ -728,6 +728,10 @@ DO $$ BEGIN
   ALTER TABLE demands ADD COLUMN IF NOT EXISTS cancelled_at date;
   ALTER TABLE demands ADD COLUMN IF NOT EXISTS cancelled_by varchar(120);
   ALTER TABLE demands ADD COLUMN IF NOT EXISTS cancel_reason text;
+  -- A PO cancelled on the PO tab (status 'cancelled'): when, by whom, why.
+  ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancelled_at date;
+  ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancelled_by varchar(120);
+  ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancel_reason text;
 
   -- One-time data migrations, keyed so each runs exactly once.
   CREATE TABLE IF NOT EXISTS procurement_migrations (

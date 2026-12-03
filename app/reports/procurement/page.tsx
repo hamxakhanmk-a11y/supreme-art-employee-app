@@ -81,6 +81,13 @@ export default async function ProcurementReportPage({ searchParams }: { searchPa
       demandId: demand?.id ?? null, demandDate: demand ? day(demand.date) : "",
       poNo: docNoLabel(p.poNo, p.registered), poId: p.id, poDate: day(p.date), date: day(p.date),
     };
+    // A PO cancelled on the PO tab: every line shows Cancelled, with when, who and why.
+    if (p.status === "cancelled") {
+      const cancelNote = ["PO cancelled" + (p.cancelledAt ? ` ${fmtDate(day(p.cancelledAt))}` : ""), p.cancelledBy ? `by ${p.cancelledBy}` : "", p.cancelReason ? `— ${p.cancelReason}` : ""].filter(Boolean).join(" ");
+      if (!poItems.length) rows.push({ ...base, description: "", grns: poGrns.map(grnRef), status: "cancelled", cancelNote });
+      for (const it of poItems) rows.push({ ...base, description: it.description || it.item || "", grns: [], status: "cancelled", cancelNote });
+      continue;
+    }
 
     if (poItems.length === 0) {
       // No line items — still show the PO with all its GRRs (if any).

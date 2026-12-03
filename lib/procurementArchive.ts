@@ -110,16 +110,17 @@ export async function restoreArchived(a: ArchiveRow): Promise<{ ok: true; label:
     // A PO made from a demand that has since been cancelled would break the chain: restore the demand first.
     const demandId = num(d.demand_id);
     const [dm] = demandId ? await db.select({ status: demands.status, demandNo: demands.demandNo }).from(demands).where(eq(demands.id, demandId)) : [];
-    if (dm?.status === "cancelled") return { ok: false, error: `Demand #${dm.demandNo} it was made from is cancelled now. Put the demand back to Open first.` };
+    if (dm?.status === "cancelled" && d.status !== "cancelled") return { ok: false, error: `Demand #${dm.demandNo} it was made from is cancelled now. Put the demand back to Open first.` };
     await db.execute(sql`
       WITH a AS (DELETE FROM procurement_archive WHERE id = ${a.id} RETURNING data, children),
            p AS (INSERT INTO purchase_orders SELECT (jsonb_populate_record(NULL::purchase_orders, a.data)).* FROM a RETURNING id)
       INSERT INTO grns SELECT (jsonb_populate_record(NULL::grns, c.value)).* FROM a, jsonb_array_elements(a.children) c`);
     // Its demand is ordered again (deleting the PO had put it back to Open).
-    if (dm && dm.status === "open") await db.update(demands).set({ status: "ordered" }).where(eq(demands.id, demandId!));
+    const live = d.status !== "cancelled";
+    if (live && dm && dm.status === "open") await db.update(demands).set({ status: "ordered" }).where(eq(demands.id, demandId!));
     await recomputePoStatus(a.docId);
     const n = a.children.length;
-    return { ok: true, label, note: [n ? `with its ${n === 1 ? "GRR" : `${n} GRRs`}` : "", dm ? `Demand #${dm.demandNo} is ordered again` : ""].filter(Boolean).join("; ") };
+    return { ok: true, label, note: [n ? `with its ${n === 1 ? "GRR" : `${n} GRRs`}` : "", live && dm && dm.status === "open" ? `Demand #${dm.demandNo} is ordered again` : ""].filter(Boolean).join("; ") };
   }
 
   // GRR

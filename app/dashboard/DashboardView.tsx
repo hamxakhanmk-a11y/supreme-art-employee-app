@@ -256,7 +256,7 @@ export default function DashboardView({ data }: { data: DashData }) {
                   })}
                 <div className="od-ledger-foot">
                   On the tabs for {dmy(pr.from)} – {dmy(pr.to)}: Demand {c.tabs.demands} (PO made {c.tabs.demandsWithPo} · No PO {c.tabs.demandsNoPo} · Cancelled {c.tabs.demandsCancelled}),
-                  PO {c.tabs.pos} (Pending {c.tabs.posPending} · Received {c.tabs.posReceived}), GRR {c.tabs.grrs}.
+                  PO {c.tabs.pos} (Pending {c.tabs.posPending} · Received {c.tabs.posReceived}{c.tabs.posCancelled ? ` · Cancelled ${c.tabs.posCancelled}` : ""}), GRR {c.tabs.grrs}.
                 </div>
               </div>
             </div>

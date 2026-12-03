@@ -62,7 +62,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
   const [err, setErr] = useState("");
   const [listFilter, setListFilter] = usePageState<"all" | "reg" | "unreg">("listFilter", "all");
   // A GRR is "final" once its invoice number is in; without it, it's pending.
-  const [invFilter, setInvFilter] = usePageState<"all" | "final" | "pending">("invFilter", "all");
+  const [invFilter, setInvFilter] = usePageState<"all" | "final" | "pending" | "rejected">("invFilter", "all");
   const [q, setQ] = usePageState("q", "");
   const [sort, setSort] = usePageState<GrnSort>("sort", "numDesc");
 
@@ -170,12 +170,16 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
 
   // ---- Final (invoice in) vs Pending (awaiting invoice), within the list above ----
   const hasInv = (g: Grn) => !!(g.invNo && g.invNo.trim());
+  // QC rejected: the inspection on the GRR rejected the goods, or accepted only part of them.
+  const qcRejected = (g: Grn) => { const r = parseInspection(g.inspection).result; return r === "rejected" || r === "partial"; };
   const invCounts = {
     all: shownRows.length,
     final: shownRows.filter(hasInv).length,
     pending: shownRows.filter(g => !hasInv(g)).length,
+    rejected: shownRows.filter(qcRejected).length,
   };
-  const base = invFilter === "all" ? shownRows : invFilter === "final" ? shownRows.filter(hasInv) : shownRows.filter(g => !hasInv(g));
+  const base = invFilter === "all" ? shownRows : invFilter === "final" ? shownRows.filter(hasInv)
+    : invFilter === "rejected" ? shownRows.filter(qcRejected) : shownRows.filter(g => !hasInv(g));
 
   // Search GRR#, PO#, gate-pass, invoice, sign-off names and every item line.
   const qs = q.trim().toLowerCase();
@@ -213,9 +217,9 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
 
       <div className="no-print" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
         <div className="tabs" role="tablist" aria-label="Invoice">
-          {([["all", "All"], ["pending", "Invoice pending"], ["final", "Finalized"]] as const).map(([k, label]) => (
+          {([["all", "All"], ["pending", "Invoice pending"], ["final", "Finalized"], ["rejected", "QC rejected"]] as const).map(([k, label]) => (
             <button key={k} role="tab" aria-selected={invFilter === k} className={`tab${invFilter === k ? " active" : ""}`} onClick={() => setInvFilter(k)}
-              title={k === "pending" ? "GRR made, the supplier's invoice number not in yet" : k === "final" ? "Invoice number in — the GRR is complete" : "Every GRR"}>
+              title={k === "pending" ? "GRR made, the supplier's invoice number not in yet" : k === "final" ? "Invoice number in — the GRR is complete" : k === "rejected" ? "QC rejected the goods, or accepted only part of them" : "Every GRR"}>
               {label} <span style={{ opacity: 0.8 }}>{invCounts[k]}</span>
             </button>
           ))}
@@ -404,7 +408,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
           <thead><tr><th>Gate Pass No {cf.head("gatePass")}</th><th>GRR # {cf.head("grnNo")}</th><th>Inv No {cf.head("invNo")}</th><th>DC No {cf.head("dcNo")}</th><th>PO # {cf.head("poNo")}</th><th>Date {cf.head("date")}</th><th className="num">Items</th><th style={{ textAlign: "center" }}>QC {cf.head("qc")}</th><th>Category {cf.head("category")}</th><th>Grammage {cf.head("grammage")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr></thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No GRRs match the column filters." : qs ? "No GRRs match your search." : invFilter === "pending" ? "No GRRs pending an invoice." : invFilter === "final" ? "No finalised GRRs yet." : `No GRRs${listFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
+              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No GRRs match the column filters." : qs ? "No GRRs match your search." : invFilter === "pending" ? "No GRRs pending an invoice." : invFilter === "final" ? "No finalised GRRs yet." : invFilter === "rejected" ? "No GRRs with goods rejected by QC." : `No GRRs${listFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
             ) : shown.map(g => (
               <tr
                 key={g.id}

@@ -15,7 +15,7 @@ export default async function GrnPage() {
     // POs whose goods are in (marked received on the PO tab) and not yet all on GRRs — fully received &
     // closed ones drop out of the picker.
     db.select().from(purchaseOrders)
-      .where(and(notInArray(purchaseOrders.status, ["received", "closed"]), isNotNull(purchaseOrders.receivedAt)))
+      .where(and(notInArray(purchaseOrders.status, ["received", "closed", "cancelled"]), isNotNull(purchaseOrders.receivedAt)))
       .orderBy(desc(purchaseOrders.poNo)),
     loadChecklist(),
   ]);

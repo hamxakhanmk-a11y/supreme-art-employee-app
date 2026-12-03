@@ -538,6 +538,10 @@ export const purchaseOrders = pgTable("purchase_orders", {
   receivedAt: date("received_at"),
   receivedBy: varchar("received_by", { length: 120 }),
   receivedMarkedAt: timestamp("received_marked_at"),
+  // PO tab → Cancel (status 'cancelled'; only while no GRR is made and the goods aren't marked received).
+  cancelledAt: date("cancelled_at"),
+  cancelledBy: varchar("cancelled_by", { length: 120 }),
+  cancelReason: text("cancel_reason"),
   createdByUserId: integer("created_by_user_id"),
   createdByName: varchar("created_by_name", { length: 120 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),

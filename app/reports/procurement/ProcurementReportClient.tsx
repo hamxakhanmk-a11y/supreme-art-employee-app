@@ -29,7 +29,7 @@ export interface MasterRow {
   poDate: string;
   grns: GrrRef[];           // the GRR(s) that received this line
   status: "received" | "partial" | "none" | "nopo" | "cancelled";
-  cancelNote?: string;      // a cancelled demand: when, by whom, why
+  cancelNote?: string;      // a cancelled demand or PO: when, by whom, why
   deletedPo?: { label: string; detail: string };   // a "nopo" demand whose PO the Activity Log shows deleted
   date: string;             // the row's date for sorting: the PO's, else the demand's or GRR's
 }
@@ -240,7 +240,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
                   </td>
                   <td>
                     {r.poId != null
-                      ? <><Link href={`/procurement/po/${r.poId}?ref=report`} className="doc-link" style={{ fontWeight: 700 }}>#{r.poNo}</Link>
+                      ? <><Link href={`/procurement/po/${r.poId}?ref=report`} className="doc-link" style={{ fontWeight: 700, ...(r.status === "cancelled" ? { textDecoration: "line-through", color: "#B91C1C" } : {}) }} title={r.status === "cancelled" ? r.cancelNote : undefined}>#{r.poNo}</Link>
                           {r.poDate && <div className="doc-date">{fmtDate(r.poDate)}</div>}</>
                       : r.status === "nopo" ? (r.deletedPo
                         ? <span title={r.deletedPo.detail} style={{ color: "#9A3412", fontWeight: 700, fontSize: 12, cursor: "help" }}>{r.deletedPo.label}</span>
