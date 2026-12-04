@@ -215,8 +215,10 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
 
       {cf.chips}
       {cf.modal}
-      <div className="card fit-card">
+      <div className="card fit-card fit-wide">
         <table>
+          {/* Demand #, POs, Date, Required by, Demand by, Department, Description, Items, Status, PO, Actions */}
+          <colgroup>{[6.5, 5, 7.5, 7.5, 10, 10, 18, 4.5, 10, 9, 12].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           <thead>
             <tr>
               <th>Demand # {cf.head("demandNo")}</th><th title="How many POs were made against the demand">POs {cf.head("pos")}</th><th>Date {cf.head("date")}</th><th>Required by {cf.head("requiredBy")}</th><th>Demand by {cf.head("demandBy")}</th>
@@ -245,7 +247,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
                 <td onClick={e => e.stopPropagation()}>{isCancelled(d) && !(d.pos ?? []).length ? <span style={{ color: "var(--text3)" }}>—</span> : <PoCell pos={d.pos ?? []} range={reportRange} deleted={poDeleted(d) ? d.deletedPo! : null} demandCancelled={isCancelled(d)} />}</td>
                 {/* stopPropagation so Edit/Delete don’t also fire the row’s
                     navigation on the way to their own click handler. */}
-                <td className="no-print" style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
+                <td className="no-print" style={{ textAlign: "right" }} onClick={e => e.stopPropagation()}>
                   <Link href={`/procurement/demand/${d.id}`} className="btn btn-xs" style={{ marginRight: 4 }}>View</Link>
                   {canEdit && <button onClick={() => openEdit(d)} className="btn btn-xs" style={{ marginRight: 4 }}>Edit</button>}
                   {canDelete && <button onClick={() => del(d)} className="btn btn-xs" style={{ color: "#A32D2D" }}>Delete</button>}

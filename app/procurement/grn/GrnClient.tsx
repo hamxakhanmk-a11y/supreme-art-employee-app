@@ -406,8 +406,10 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
 
       {cf.chips}
       {cf.modal}
-      <div className="card fit-card">
+      <div className="card fit-card fit-wide">
         <table>
+          {/* Gate pass, GRR #, Description, Inv No, DC No, PO #, Date, Items, QC, Category, Grammage, Actions */}
+          <colgroup>{[6.5, 6, 17, 11, 6.5, 6, 7.5, 4.5, 8.5, 8, 7, 11.5].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           <thead><tr><th>Gate Pass No {cf.head("gatePass")}</th><th>GRR # {cf.head("grnNo")}</th><th>Description {cf.head("desc")}</th><th>Inv No {cf.head("invNo")}</th><th>DC No {cf.head("dcNo")}</th><th>PO # {cf.head("poNo")}</th><th>Date {cf.head("date")}</th><th className="num">Items</th><th style={{ textAlign: "center" }}>QC {cf.head("qc")}</th><th>Category {cf.head("category")}</th><th>Grammage {cf.head("grammage")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr></thead>
           <tbody>
             {shown.length === 0 ? (
@@ -433,7 +435,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
                 <td style={{ textAlign: "center" }}><QcBadge result={parseInspection(g.inspection).result} /></td>
                 <td>{checklistLabels(checklist, parseInspection(g.inspection).categories) || <span style={{ color: "var(--text3)" }}>—</span>}</td>
                 <QcPoints raw={g.inspection} />
-                <td className="no-print" style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
+                <td className="no-print" style={{ textAlign: "right" }} onClick={e => e.stopPropagation()}>
                   <Link href={`/procurement/grn/${g.id}`} className="btn btn-xs" style={{ marginRight: 4 }}>View</Link>
                   {canEdit && <button onClick={() => openEdit(g)} className="btn btn-xs" style={{ marginRight: 4 }}>Edit</button>}
                   {canDelete && <button onClick={() => del(g)} className="btn btn-xs" style={{ color: "#A32D2D" }}>Delete</button>}

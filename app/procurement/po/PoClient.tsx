@@ -544,8 +544,10 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
 
       {cf.chips}
       {cf.modal}
-      <div className="card fit-card">
+      <div className="card fit-card fit-wide">
         <table>
+          {/* PO #, Demand #, GRRs, Date, Supplier, Delivery, Description, Items, Tax status, Status, GRR, Actions */}
+          <colgroup>{[6, 6.5, 4.5, 7.5, 13, 7.5, 15, 4.5, 8, 9, 7.5, 11].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           <thead>
             <tr><th>PO # {cf.head("poNo")}</th><th>Demand # {cf.head("demandNo")}</th><th title="How many GRRs were made against the PO">GRRs {cf.head("grrCount")}</th><th>Date {cf.head("date")}</th><th>Supplier {cf.head("supplier")}</th><th>Delivery {cf.head("delivery")}</th><th>Description {cf.head("desc")}</th><th className="num">Items</th><th>Tax status {cf.head("tax")}</th><th>Status {cf.head("status")}</th><th>GRR {cf.head("grr")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr>
           </thead>
@@ -579,7 +581,7 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
                 <td><TaxCell p={p} /></td>
                 <td onClick={e => e.stopPropagation()}><ReceiveCell p={p} canReceive={canReceive} canCancel={canCancel} onMark={() => setMarking(p)} onUndo={() => undoReceived(p)} onRestore={() => restorePo(p)} /></td>
                 <td onClick={e => e.stopPropagation()}><GrrCell p={p} range={reportRange} /></td>
-                <td className="no-print" style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
+                <td className="no-print" style={{ textAlign: "right" }} onClick={e => e.stopPropagation()}>
                   <Link href={`/procurement/po/${p.id}`} className="btn btn-xs" style={{ marginRight: 4 }}>View</Link>
                   {canEdit && <button onClick={() => openEdit(p)} className="btn btn-xs" style={{ marginRight: 4 }}>Edit</button>}
                   {canCancel && p.status === "open" && !p.receivedAt && !(p.grrs?.length) && <button onClick={() => setCancelling(p)} className="btn btn-xs" style={{ marginRight: 4, color: "#B45309" }} title="Nothing will come against this PO — mark it cancelled (it stays on the list)">Cancel</button>}
@@ -646,31 +648,31 @@ function ReceiveCell({ p, canReceive, canCancel, onMark, onUndo, onRestore }: { 
   const pill: React.CSSProperties = { padding: "3px 10px", borderRadius: 999, fontSize: 11, fontWeight: 700, whiteSpace: "nowrap", border: "1.5px solid" };
   // Cancelled: a red pill with the date (who and why in its tooltip, the reason underneath); clicking it restores the PO.
   if (p.status === "cancelled") {
-    const label = `✕ Cancelled${p.cancelledAt ? " " + fmtDate(String(p.cancelledAt).slice(0, 10)) : ""}`;
+    const label = <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1.25 }}><span>✕ Cancelled</span>{p.cancelledAt && <span>{fmtDate(String(p.cancelledAt).slice(0, 10))}</span>}</span>;
     const tip = [p.cancelledBy ? `Cancelled by ${p.cancelledBy}` : "", p.cancelReason ? `Reason: ${p.cancelReason}` : ""].filter(Boolean).join(" · ");
     return (
       <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
         {canCancel
           ? <button type="button" onClick={onRestore} title={`${tip ? tip + ". " : ""}Click to restore it.`}
-              style={{ ...pill, cursor: "pointer", background: "#fde8e8", color: "#B91C1C", borderColor: "#B91C1C" }}>{label}</button>
-          : <span title={tip || undefined} style={{ ...pill, background: "#fde8e8", color: "#B91C1C", borderColor: "transparent" }}>{label}</span>}
-        {p.cancelReason && <span style={{ fontSize: 10.5, color: "var(--text3)", paddingLeft: 4, maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={p.cancelReason}>{p.cancelReason}</span>}
+              style={{ ...pill, cursor: "pointer", background: "#fde8e8", color: "#B91C1C", borderColor: "#B91C1C", borderRadius: 10 }}>{label}</button>
+          : <span title={tip || undefined} style={{ ...pill, display: "inline-block", background: "#fde8e8", color: "#B91C1C", borderColor: "transparent", borderRadius: 10 }}>{label}</span>}
+        {p.cancelReason && <span style={{ fontSize: 10.5, color: "var(--text3)", paddingLeft: 4, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={p.cancelReason}>{p.cancelReason}</span>}
       </div>
     );
   }
   if (!p.receivedAt) {
     return canReceive
       ? <button type="button" onClick={onMark} title="The goods have arrived — mark this PO received, then its GRR can be made"
-          style={{ ...pill, cursor: "pointer", background: "#e0f2fe", color: "#185FA5", borderColor: "#185FA5" }}>Pending · Mark received</button>
+          style={{ ...pill, cursor: "pointer", background: "#e0f2fe", color: "#185FA5", borderColor: "#185FA5", whiteSpace: "normal", borderRadius: 10, lineHeight: 1.25 }}>Pending · Mark received</button>
       : <span style={{ ...pill, background: "#e0f2fe", color: "#185FA5", borderColor: "transparent" }}>Pending</span>;
   }
-  const label = `Received ${fmtDate(String(p.receivedAt).slice(0, 10))}`;
+  const label = <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1.25 }}><span>✓ Received</span><span>{fmtDate(String(p.receivedAt).slice(0, 10))}</span></span>;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 2, alignItems: "flex-start" }}>
       {canReceive && p.status === "open"
         ? <button type="button" onClick={onUndo} title={`Marked by ${p.receivedBy || "—"}. Click to take it back to pending (only while no GRR is made).`}
-            style={{ ...pill, cursor: "pointer", background: "#dcf5dc", color: "#15803D", borderColor: "#15803D" }}>✓ {label}</button>
-        : <span title={p.receivedBy ? `Marked by ${p.receivedBy}` : undefined} style={{ ...pill, background: "#dcf5dc", color: "#15803D", borderColor: "transparent" }}>✓ {label}</span>}
+            style={{ ...pill, cursor: "pointer", background: "#dcf5dc", color: "#15803D", borderColor: "#15803D", borderRadius: 10 }}>{label}</button>
+        : <span title={p.receivedBy ? `Marked by ${p.receivedBy}` : undefined} style={{ ...pill, display: "inline-block", background: "#dcf5dc", color: "#15803D", borderColor: "transparent", borderRadius: 10 }}>{label}</span>}
     </div>
   );
 }

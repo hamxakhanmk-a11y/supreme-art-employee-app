@@ -1137,6 +1137,13 @@ select.edit-cell:focus { border-color: var(--brand); background: var(--bg); }
    what you can see (not after the last row), the headings stay on top, and the
    Actions column stays at the right edge, so nothing needs scrolling to reach. */
 .fit-card { max-height: calc(100vh - 235px); min-height: 160px; }
+/* A list that fits the screen width (Demand, PO, GRR): no left-right scroll — the columns share the width
+   (set per list with a <colgroup>) and long text wraps inside them. */
+.fit-card.fit-wide { width: 100%; overflow-x: hidden; }
+.fit-card.fit-wide table { width: 100%; table-layout: fixed; }
+.fit-card.fit-wide th, .fit-card.fit-wide td { white-space: normal; overflow-wrap: anywhere; padding: 7px 6px; }
+.fit-card.fit-wide thead th { line-height: 1.2; vertical-align: bottom; overflow-wrap: normal; }
+.fit-card.fit-wide td.no-print .btn { margin-bottom: 3px; }
 .fit-card thead th { position: sticky; top: 0; z-index: 3; }
 .fit-card thead th:last-child, .fit-card tbody td:last-child.no-print { position: sticky; right: 0; z-index: 2; box-shadow: -6px 0 6px -6px rgba(0, 0, 0, 0.18); }
 .fit-card thead th:last-child { z-index: 4; }
