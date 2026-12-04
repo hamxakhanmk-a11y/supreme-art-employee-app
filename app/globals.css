@@ -1142,7 +1142,7 @@ select.edit-cell:focus { border-color: var(--brand); background: var(--bg); }
 .fit-card.fit-wide { width: 100%; overflow-x: hidden; }
 .fit-card.fit-wide table { width: 100%; table-layout: fixed; }
 .fit-card.fit-wide th, .fit-card.fit-wide td { white-space: normal; overflow-wrap: anywhere; padding: 7px 6px; }
-.fit-card.fit-wide thead th { line-height: 1.2; vertical-align: bottom; overflow-wrap: normal; }
+.fit-card.fit-wide thead th { line-height: 1.2; vertical-align: bottom; overflow-wrap: break-word; }
 .fit-card.fit-wide td.no-print .btn { margin-bottom: 3px; }
 .fit-card thead th { position: sticky; top: 0; z-index: 3; }
 .fit-card thead th:last-child, .fit-card tbody td:last-child.no-print { position: sticky; right: 0; z-index: 2; box-shadow: -6px 0 6px -6px rgba(0, 0, 0, 0.18); }

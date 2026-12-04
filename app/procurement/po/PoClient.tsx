@@ -546,10 +546,10 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
       {cf.modal}
       <div className="card fit-card fit-wide">
         <table>
-          {/* PO #, Demand #, GRRs, Date, Supplier, Delivery, Description, Items, Tax status, Status, GRR, Actions */}
-          <colgroup>{[6, 6.5, 4.5, 7.5, 13, 7.5, 15, 4.5, 8, 9, 7.5, 11].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+          {/* PO #, Demand #, GRRs, Date, Delivery, Description, Supplier, Items, Tax status, Status, GRR, Actions */}
+          <colgroup>{[6, 6, 4.5, 7.5, 7.5, 16, 13, 4.5, 8, 9, 7, 11].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           <thead>
-            <tr><th>PO # {cf.head("poNo")}</th><th>Demand # {cf.head("demandNo")}</th><th title="How many GRRs were made against the PO">GRRs {cf.head("grrCount")}</th><th>Date {cf.head("date")}</th><th>Supplier {cf.head("supplier")}</th><th>Delivery {cf.head("delivery")}</th><th>Description {cf.head("desc")}</th><th className="num">Items</th><th>Tax status {cf.head("tax")}</th><th>Status {cf.head("status")}</th><th>GRR {cf.head("grr")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr>
+            <tr><th>PO # {cf.head("poNo")}</th><th>Demand # {cf.head("demandNo")}</th><th title="How many GRRs were made against the PO">GRRs {cf.head("grrCount")}</th><th>Date {cf.head("date")}</th><th>Delivery {cf.head("delivery")}</th><th>Description {cf.head("desc")}</th><th>Supplier {cf.head("supplier")}</th><th className="num">Items</th><th>Tax status {cf.head("tax")}</th><th>Status {cf.head("status")}</th><th>GRR {cf.head("grr")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr>
           </thead>
           <tbody>
             {shown.length === 0 ? (
@@ -565,6 +565,8 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
                 <td>{p.demandNo ? `#${p.demandNo}` : "—"}</td>
                 <td><CountCell n={p.grrs?.length ?? 0} /></td>
                 <td>{fmtDate(p.date)}</td>
+                <td>{fmtDate(p.expectedDate)}</td>
+                <DescCell names={poNames(p)} />
                 <td>
                   <div>{p.supplierName || "—"}</div>
                   {(p.supplierNtn || p.supplierStrn) && (
@@ -575,8 +577,6 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
                     </div>
                   )}
                 </td>
-                <td>{fmtDate(p.expectedDate)}</td>
-                <DescCell names={poNames(p)} />
                 <td className="num">{parseItems<PoItem>(p.items).length}</td>
                 <td><TaxCell p={p} /></td>
                 <td onClick={e => e.stopPropagation()}><ReceiveCell p={p} canReceive={canReceive} canCancel={canCancel} onMark={() => setMarking(p)} onUndo={() => undoReceived(p)} onRestore={() => restorePo(p)} /></td>

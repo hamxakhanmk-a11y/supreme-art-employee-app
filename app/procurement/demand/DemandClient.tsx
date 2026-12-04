@@ -17,7 +17,7 @@ interface Demand {
   demandBy: string | null; department: string | null; preparedBy: string | null;
   approvedBy: string | null; sectionIncharge: string | null; items: string;
   status: string; createdByName: string | null;
-  pos?: { id: number; label: string; date?: string; cancelled?: boolean }[];   // the PO(s) made against it (a cancelled one stays listed)
+  pos?: { id: number; label: string; date?: string; cancelled?: boolean; supplier?: string }[];   // the PO(s) made against it (a cancelled one stays listed)
   cancelledAt?: string | null; cancelledBy?: string | null; cancelReason?: string | null;
   deletedPo?: { label: string; detail: string } | null;   // its PO(s) deleted, as traced in the Activity Log
 }
@@ -40,6 +40,8 @@ const DEMAND_SORT_OPTIONS: SortOption<DemandSort>[] = [
 // A PO cancelled on the PO tab doesn't count: the demand is waiting for a PO again (or can be cancelled).
 const livePos = (d: Demand) => (d.pos ?? []).filter(p => !p.cancelled);
 const hasPo = (d: Demand) => livePos(d).length > 0;
+// The supplier(s) of its POs that aren't cancelled, each once.
+const suppliersOf = (d: Demand) => [...new Set(livePos(d).map(p => (p.supplier || "").trim()).filter(Boolean))];
 const isCancelled = (d: Demand) => d.status === "cancelled";
 const waiting = (d: Demand) => !hasPo(d) && !isCancelled(d);   // no PO and not cancelled: a PO still to make
 // Its PO was deleted — shown only when the Activity Log proves it (lib/procurementTrace.ts), else "No PO".
@@ -157,7 +159,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
   // Green ▼ column filters (as the Tracker Sale Report): a tick list where values repeat, a search where they don't.
   const cf = useColumnFilters(listed, {
     demandNo: { label: "Demand #", kind: "search", get: d => `#${d.demandNo}` },
-    pos: { label: "POs", kind: "list", get: d => String(d.pos?.length ?? 0) },
+    supplier: { label: "Supplier", kind: "list", get: d => suppliersOf(d) },
     date: { label: "Date", kind: "search", get: d => fmtDate(d.date) },
     requiredBy: { label: "Required by", kind: "search", get: d => fmtDate(d.requiredBy) },
     demandBy: { label: "Demand by", kind: "list", get: d => d.demandBy },
@@ -170,7 +172,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
 
   return (
     <div className="fade-up">
-      <ReportExportControls range={reportRange} filename="demand-register" sheet={{sheetName:"Demands", title:"MATERIAL DEMAND REGISTER", headers:["Material","Demand #","Date","Required by","Requested by","Department","Required for","Quantity","Remarks","Status","PO #","POs"], colWidths:[34,12,14,14,22,22,24,12,30,14,16,8], rows:shown.flatMap(d=>{const lines=parseItems<DemandItem>(d.items);return (lines.length?lines:[blankItem(1)]).map(it=>[it.material,d.demandNo,fmtDate(d.date),fmtDate(d.requiredBy),d.demandBy,d.department,it.requiredFor,it.quantity,it.remarks,d.status==="cancelled"?`Cancelled ${fmtDate(d.cancelledAt)}${d.cancelReason?" — "+d.cancelReason:""}`:d.status,[(d.pos??[]).map(p=>p.label+(p.cancelled?" (cancelled)":"")).join(", "),hasPo(d)||d.status==="cancelled"?"":poDeleted(d)?`${d.deletedPo!.label} — ${d.deletedPo!.detail}`:"No PO"].filter(Boolean).join(" · "),livePos(d).length]);})}} chips={<StatChip label="Demands" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search number, person, item…" />} sort={<SortBy options={DEMAND_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? <button onClick={() => { resetForm(); setOpen(o => !o); }} className="btn btn-primary">{open ? "✕ Close" : "＋ New Demand"}</button> : null} />
+      <ReportExportControls range={reportRange} filename="demand-register" sheet={{sheetName:"Demands", title:"MATERIAL DEMAND REGISTER", headers:["Material","Demand #","Date","Required by","Requested by","Department","Required for","Quantity","Remarks","Status","PO #","Supplier"], colWidths:[34,12,14,14,22,22,24,12,30,14,16,26], rows:shown.flatMap(d=>{const lines=parseItems<DemandItem>(d.items);return (lines.length?lines:[blankItem(1)]).map(it=>[it.material,d.demandNo,fmtDate(d.date),fmtDate(d.requiredBy),d.demandBy,d.department,it.requiredFor,it.quantity,it.remarks,d.status==="cancelled"?`Cancelled ${fmtDate(d.cancelledAt)}${d.cancelReason?" — "+d.cancelReason:""}`:d.status,[(d.pos??[]).map(p=>p.label+(p.cancelled?" (cancelled)":"")).join(", "),hasPo(d)||d.status==="cancelled"?"":poDeleted(d)?`${d.deletedPo!.label} — ${d.deletedPo!.detail}`:"No PO"].filter(Boolean).join(" · "),suppliersOf(d).join(", ")]);})}} chips={<StatChip label="Demands" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search number, person, item…" />} sort={<SortBy options={DEMAND_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? <button onClick={() => { resetForm(); setOpen(o => !o); }} className="btn btn-primary">{open ? "✕ Close" : "＋ New Demand"}</button> : null} />
 
       <div className="tabs no-print" role="tablist" aria-label="Purchase order" style={{ marginBottom: 10 }}>
         {([["all", "All"], ["nopo", "No PO"], ["po", "PO made"], ["cancelled", "Cancelled"]] as const).map(([k, label]) => (
@@ -217,12 +219,12 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
       {cf.modal}
       <div className="card fit-card fit-wide">
         <table>
-          {/* Demand #, POs, Date, Required by, Demand by, Department, Description, Items, Status, PO, Actions */}
-          <colgroup>{[6.5, 5, 7.5, 7.5, 10, 10, 18, 4.5, 10, 9, 12].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+          {/* Demand #, Date, Required by, Demand by, Department, Description, Supplier, Items, Status, PO, Actions */}
+          <colgroup>{[6, 7, 7, 9.5, 9.5, 17, 12, 4, 9, 8, 11].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           <thead>
             <tr>
-              <th>Demand # {cf.head("demandNo")}</th><th title="How many POs were made against the demand">POs {cf.head("pos")}</th><th>Date {cf.head("date")}</th><th>Required by {cf.head("requiredBy")}</th><th>Demand by {cf.head("demandBy")}</th>
-              <th>Department {cf.head("department")}</th><th>Description {cf.head("desc")}</th><th className="num">Items</th><th>Status {cf.head("status")}</th><th>PO {cf.head("po")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th>
+              <th>Demand # {cf.head("demandNo")}</th><th>Date {cf.head("date")}</th><th>Required by {cf.head("requiredBy")}</th><th>Demand by {cf.head("demandBy")}</th>
+              <th>Department {cf.head("department")}</th><th>Description {cf.head("desc")}</th><th>Supplier {cf.head("supplier")}</th><th className="num">Items</th><th>Status {cf.head("status")}</th><th>PO {cf.head("po")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -236,12 +238,12 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
                 title="Tap to view / print this demand"
               >
                 <td style={{ fontWeight: 700, color: "var(--brand)" }}>#{d.demandNo}</td>
-                <td><CountCell n={livePos(d).length} /></td>
                 <td>{fmtDate(d.date)}</td>
                 <td>{fmtDate(d.requiredBy)}</td>
                 <td>{d.demandBy || "—"}</td>
                 <td>{d.department || "—"}</td>
                 <DescCell names={demandNames(d)} />
+                <td>{suppliersOf(d).join(", ") || <span style={{ color: "var(--text3)" }}>—</span>}</td>
                 <td className="num">{parseItems<DemandItem>(d.items).length}</td>
                 <td onClick={e => e.stopPropagation()}><StatusCell d={d} canCancel={canCancel} onCancel={() => setCancelling(d)} onRestore={() => restore(d)} /></td>
                 <td onClick={e => e.stopPropagation()}>{isCancelled(d) && !(d.pos ?? []).length ? <span style={{ color: "var(--text3)" }}>—</span> : <PoCell pos={d.pos ?? []} range={reportRange} deleted={poDeleted(d) ? d.deletedPo! : null} demandCancelled={isCancelled(d)} />}</td>
@@ -354,13 +356,6 @@ function ItemsGrid({ items, setItem, addRow, removeRow }: {
       <button onClick={addRow} className="btn btn-sm" style={{ marginTop: 8 }}>＋ Add row</button>
     </div>
   );
-}
-
-// How many POs were made against it. One is the norm and shows plain; two or more stand out in green
-// ("2 POs") so they're easy to spot; none shows a grey 0.
-function CountCell({ n }: { n: number }) {
-  if (n >= 2) return <span title={`${n} POs made against it`} style={{ padding: "2px 9px", borderRadius: 999, background: "#dcf5dc", color: "#15803D", border: "1.5px solid #15803D", fontSize: 11, fontWeight: 800, whiteSpace: "nowrap" }}>{n} POs</span>;
-  return <span style={{ color: n ? "var(--text2)" : "var(--text3)", fontWeight: 600 }}>{n}</span>;
 }
 
 // A date shown under a PO / GRR number when it falls outside the From / To picked above the list — the

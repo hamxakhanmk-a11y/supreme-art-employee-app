@@ -18,6 +18,7 @@ interface Grn {
   inspection: string | null;
   registered: boolean | null;
   date: string; verifiedBy: string | null; receivedBy: string | null; items: string;
+  supplierName?: string;   // its PO's supplier
 }
 interface OutLine { poSrNo: number; item: string; uom: string; remaining: string; ordered: string }
 interface OpenPo {
@@ -204,6 +205,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
     dcNo: { label: "DC No", kind: "search", get: g => g.dcNo },
     poNo: { label: "PO #", kind: "search", get: g => (g.poNo != null ? `#${docNoLabel(g.poNo, g.registered)}` : "") },
     date: { label: "Date", kind: "search", get: g => fmtDate(g.date) },
+    supplier: { label: "Supplier", kind: "list", get: g => g.supplierName || "" },
     desc: { label: "Description", kind: "search", get: g => parseItems<GrnItem>(g.items).map(it => it.item || "").filter(s => s.trim()) },
     qc: { label: "QC", kind: "list", get: g => qcText(parseInspection(g.inspection).result) },
     category: { label: "Category", kind: "list", get: g => checklistLabels(checklist, parseInspection(g.inspection).categories).split(", ").filter(Boolean) },
@@ -408,12 +410,12 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
       {cf.modal}
       <div className="card fit-card fit-wide">
         <table>
-          {/* Gate pass, GRR #, Description, Inv No, DC No, PO #, Date, Items, QC, Category, Grammage, Actions */}
-          <colgroup>{[6.5, 6, 17, 11, 6.5, 6, 7.5, 4.5, 8.5, 8, 7, 11.5].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
-          <thead><tr><th>Gate Pass No {cf.head("gatePass")}</th><th>GRR # {cf.head("grnNo")}</th><th>Description {cf.head("desc")}</th><th>Inv No {cf.head("invNo")}</th><th>DC No {cf.head("dcNo")}</th><th>PO # {cf.head("poNo")}</th><th>Date {cf.head("date")}</th><th className="num">Items</th><th style={{ textAlign: "center" }}>QC {cf.head("qc")}</th><th>Category {cf.head("category")}</th><th>Grammage {cf.head("grammage")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr></thead>
+          {/* Gate pass, GRR #, Description, Supplier, Inv No, DC No, PO #, Date, Items, QC, Category, Grammage, Actions */}
+          <colgroup>{[6, 5.5, 14, 11, 9.5, 5.5, 6, 7.5, 4, 8, 6.5, 6.5, 10].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+          <thead><tr><th>Gate Pass No {cf.head("gatePass")}</th><th>GRR # {cf.head("grnNo")}</th><th>Description {cf.head("desc")}</th><th>Supplier {cf.head("supplier")}</th><th>Inv No {cf.head("invNo")}</th><th>DC No {cf.head("dcNo")}</th><th>PO # {cf.head("poNo")}</th><th>Date {cf.head("date")}</th><th className="num">Items</th><th style={{ textAlign: "center" }}>QC {cf.head("qc")}</th><th>Category {cf.head("category")}</th><th>Grammage {cf.head("grammage")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr></thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={12} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No GRRs match the column filters." : qs ? "No GRRs match your search." : invFilter === "pending" ? "No GRRs pending an invoice." : invFilter === "final" ? "No finalised GRRs yet." : invFilter === "rejected" ? "No GRRs with goods rejected by QC." : `No GRRs${listFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
+              <tr><td colSpan={13} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No GRRs match the column filters." : qs ? "No GRRs match your search." : invFilter === "pending" ? "No GRRs pending an invoice." : invFilter === "final" ? "No finalised GRRs yet." : invFilter === "rejected" ? "No GRRs with goods rejected by QC." : `No GRRs${listFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
             ) : shown.map(g => (
               <tr
                 key={g.id}
@@ -424,6 +426,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
                 <td style={{ fontWeight: 700, color: "var(--brand)" }}>{g.gatePassNo || "—"}</td>
                 <td>#{docNoLabel(g.grnNo, g.registered)}</td>
                 <DescCell names={parseItems<GrnItem>(g.items).map(it => it.item || "")} />
+                <td>{g.supplierName || <span style={{ color: "var(--text3)" }}>—</span>}</td>
                 {/* Long invoice / DC numbers wrap instead of stretching the table off the screen. */}
                 <td style={wrapCell}>{g.invNo && g.invNo.trim()
                   ? g.invNo
