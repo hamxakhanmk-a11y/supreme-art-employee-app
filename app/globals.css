@@ -1496,3 +1496,10 @@ a.od-line:hover { border-color: var(--brand); }
 /* A filter bar for a list without a heading row (Expense report): each name with its ▼. */
 .cf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 8px; padding: 6px 10px; border: 1px dashed #86efac; border-radius: 9px; background: #f0fdf4; }
 .cf-bar-item { font-size: 12px; font-weight: 700; color: var(--text2); white-space: nowrap; }
+
+/* GRR invoice reminder: the WhatsApp button on an invoice-pending GRR; it blinks on a reminder day. */
+.wa-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 999px; border: 1px solid #25D366; background: #fff; color: #128C7E; cursor: pointer; }
+.wa-btn:hover { background: #25D366; color: #fff; }
+.wa-btn.wa-blink { background: #25D366; color: #fff; animation: wa-blink 1s ease-in-out infinite; }
+@keyframes wa-blink { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(37,211,102,0.6); } 50% { opacity: 0.35; box-shadow: 0 0 0 5px rgba(37,211,102,0); } }
+@media (prefers-reduced-motion: reduce) { .wa-btn.wa-blink { animation: none; outline: 2px solid #25D366; outline-offset: 2px; } }

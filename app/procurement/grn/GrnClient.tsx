@@ -7,7 +7,8 @@ import { cmpText } from "@/lib/listTools";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { usePageState } from "@/lib/usePageState";
-import { useCanEdit } from "@/components/MeProvider";
+import { useCanEdit, useMe } from "@/components/MeProvider";
+import { invoiceMessage, waLink, waNumber } from "@/lib/invoiceReminder";
 import QcBadge, { qcText } from "@/components/procurement/QcBadge";
 import { useColumnFilters } from "@/components/ColumnFilter";
 import { parseItems, fmtDate, docNoLabel, parseInspection, qtyDifference, INSPECTION_RESULTS, checklistLabels, CATEGORY_VALUES, withValueCategories, type GrnItem, type GrnInspection, type InspectionPoint, type GrrChecklist } from "@/lib/procurement";
@@ -20,6 +21,8 @@ interface Grn {
   date: string; verifiedBy: string | null; receivedBy: string | null; items: string;
   supplierName?: string;   // its PO's supplier
   poPartial?: boolean;     // its PO is only partly received so far
+  // Invoice reminder (lib/invoiceReminder.ts)
+  waPhone?: string | null; waPerson?: string | null; remindDue?: boolean; remindedOn?: string | null; invoiceRemindedBy?: string | null;
 }
 interface OutLine { poSrNo: number; item: string; uom: string; remaining: string; ordered: string }
 interface OpenPo {
@@ -155,6 +158,26 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
     } catch (e) { setErr(e instanceof Error ? e.message : "Save failed"); }
     finally { setBusy(false); }
   }
+  // The WhatsApp invoice reminder: open the chat with the message typed (in the click itself, so the browser
+  // doesn't block it), then record the click so the blink hides until the next reminder day.
+  const me = useMe();
+  async function chase(g: Grn) {
+    let phone = g.waPhone || null, typed = "";
+    if (!phone) {
+      const v = prompt(`No contact number on file for ${g.supplierName || "this supplier"}.\n\nEnter the concerned person's WhatsApp number (e.g. 0300-1234567):`);
+      if (v == null) return;
+      phone = waNumber(v);
+      if (!phone) { alert("That doesn't look like a phone number."); return; }
+      typed = v.trim();
+    }
+    const items = parseItems<GrnItem>(g.items).map(it => [it.item, it.quantity].filter(s => s && String(s).trim()).join(" — "));
+    const text = invoiceMessage({ person: g.waPerson, user: me.user?.name || "Procurement", items,
+      poNo: g.poNo != null ? docNoLabel(g.poNo, g.registered) : null, grnNo: docNoLabel(g.grnNo, g.registered), date: fmtDate(g.date) });
+    window.open(waLink(phone, text), "_blank", "noopener");
+    const res = await fetch(`/api/procurement/grns/${g.id}/invoice-reminder`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(typed ? { phone: typed } : {}) });
+    if (res.ok) router.refresh(); else alert((await res.json().catch(() => ({}))).error || "Couldn't save the reminder");
+  }
+
   async function del(g: Grn) {
     if (!confirm(`Delete GRR #${docNoLabel(g.grnNo, g.registered)}? It moves to the Archive and can be restored from there.`)) return;
     const res = await fetch(`/api/procurement/grns/${g.id}`, { method: "DELETE" });
@@ -182,6 +205,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
     pending: shownRows.filter(g => !hasInv(g)).length,
     rejected: shownRows.filter(qcRejected).length,
   };
+  const toChase = shownRows.filter(g => g.remindDue).length;   // invoice reminders due today
   const base = invFilter === "all" ? shownRows : invFilter === "final" ? shownRows.filter(hasInv)
     : invFilter === "rejected" ? shownRows.filter(qcRejected) : shownRows.filter(g => !hasInv(g));
 
@@ -227,6 +251,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
             <button key={k} role="tab" aria-selected={invFilter === k} className={`tab${invFilter === k ? " active" : ""}`} onClick={() => setInvFilter(k)}
               title={k === "pending" ? "GRR made, the supplier's invoice number not in yet" : k === "final" ? "Invoice number in — the GRR is complete" : k === "rejected" ? "QC rejected the goods, or accepted only part of them" : "Every GRR"}>
               {label} <span style={{ opacity: 0.8 }}>{invCounts[k]}</span>
+              {k === "pending" && canEdit && toChase > 0 && <span style={{ marginLeft: 6, padding: "0 7px", borderRadius: 999, background: "#25D366", color: "#fff", fontSize: 11, fontWeight: 700 }} title="Invoice reminders due today — the blinking WhatsApp buttons">{toChase} to chase</span>}
             </button>
           ))}
         </div>
@@ -431,7 +456,15 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
                 {/* Long invoice / DC numbers wrap instead of stretching the table off the screen. */}
                 <td style={wrapCell}>{g.invNo && g.invNo.trim()
                   ? g.invNo
-                  : <span style={{ padding: "2px 8px", borderRadius: 999, background: "#fef3c7", color: "#B45309", fontSize: 10.5, fontWeight: 700 }}>Pending</span>}</td>
+                  : <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                      <span style={{ padding: "2px 8px", borderRadius: 999, background: "#fef3c7", color: "#B45309", fontSize: 10.5, fontWeight: 700 }}>Pending</span>
+                      {canEdit && <button type="button" className={`wa-btn no-print${g.remindDue ? " wa-blink" : ""}`} onClick={() => chase(g)}
+                        title={(g.remindDue ? "Invoice reminder due — " : "") + `WhatsApp ${g.waPerson || g.supplierName || "the supplier"} about the invoice${g.waPhone ? "" : " (you'll be asked for the number)"}${g.remindedOn ? `
+Last reminded ${fmtDate(g.remindedOn)}${g.invoiceRemindedBy ? ` by ${g.invoiceRemindedBy}` : ""}` : ""}`}
+                        aria-label="WhatsApp invoice reminder">
+                        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.2c0-.1-.2-.2-.5-.3Z"/></svg>
+                      </button>}
+                    </span>}</td>
                 <td style={wrapCell}>{g.dcNo && g.dcNo.trim() ? g.dcNo : <span style={{ color: "var(--text3)" }}>—</span>}</td>
                 <td>{g.poNo != null ? `#${docNoLabel(g.poNo, g.registered)}` : "—"}
                   {g.poPartial && <div title="This GRR's PO is only partly received — the rest of the order is still to come" style={{ fontSize: 10.5, fontWeight: 700, color: "#B45309", lineHeight: 1.2 }}>PO part done</div>}</td>

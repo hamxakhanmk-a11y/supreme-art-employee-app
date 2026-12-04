@@ -711,6 +711,9 @@ DO $$ BEGIN
   ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS ntn varchar(40);
   ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS strn varchar(40);
   ALTER TABLE grns ADD COLUMN IF NOT EXISTS registered boolean;
+  ALTER TABLE grns ADD COLUMN IF NOT EXISTS invoice_reminded_at timestamp;
+  ALTER TABLE grns ADD COLUMN IF NOT EXISTS invoice_reminded_by varchar(120);
+  ALTER TABLE grns ADD COLUMN IF NOT EXISTS invoice_contact_phone varchar(30);
   ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_brand varchar(160);
   ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_concerned_person varchar(160);
   ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS brand varchar(160);

@@ -1,9 +1,14 @@
 import { db } from "@/lib/db";
-import { grns, purchaseOrders } from "@/lib/schema";
+import { grns, purchaseOrders, suppliers } from "@/lib/schema";
 import { and, desc, isNotNull, notInArray } from "drizzle-orm";
 import { requireModule } from "@/lib/pageGuard";
 import { ensureProcurementTables, loadChecklist, parseItems, computePoReceipts, type PoItem, type GrnItem } from "@/lib/procurement";
+import { karachiNow } from "@/lib/gateTime";
+import { reminderDue, waNumber } from "@/lib/invoiceReminder";
 import GrnClient from "./GrnClient";
+
+// A timestamp's day in Karachi (YYYY-MM-DD).
+const karachiDay = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 
 export const dynamic = "force-dynamic";
 
@@ -38,11 +43,29 @@ export default async function GrnPage() {
   }).filter(p => p.outstanding.length > 0);
 
   // Each GRR's supplier: its PO's; a GRR made without a PO keeps the one typed on its lines, if any.
-  const poList = await db.select({ id: purchaseOrders.id, supplierName: purchaseOrders.supplierName, status: purchaseOrders.status }).from(purchaseOrders);
+  const [poList, dir] = await Promise.all([
+    db.select({ id: purchaseOrders.id, supplierName: purchaseOrders.supplierName, status: purchaseOrders.status,
+      phone: purchaseOrders.supplierPhone, person: purchaseOrders.supplierConcernedPerson }).from(purchaseOrders),
+    db.select({ name: suppliers.name, contact: suppliers.contact, person: suppliers.concernedPerson }).from(suppliers),
+  ]);
+  const poById = new Map(poList.map(p => [p.id, p]));
   const poSupplier = new Map(poList.map(p => [p.id, p.supplierName || ""]));
   const poPartial = new Set(poList.filter(p => p.status === "partial").map(p => p.id));   // its PO only partly received
-  const withSupplier = rows.map(g => ({ ...g, poPartial: g.poId != null && poPartial.has(g.poId), supplierName: (g.poId != null ? poSupplier.get(g.poId) : "")
-    || [...new Set(parseItems<GrnItem & { supplierName?: string }>(g.items).map(it => (it.supplierName || "").trim()).filter(Boolean))].join(", ") }));
+  const dirByName = new Map(dir.map(s => [s.name.trim().toLowerCase(), s]));
+  const today = karachiNow().date;
+  const withSupplier = rows.map(g => {
+    const supplierName = (g.poId != null ? poSupplier.get(g.poId) : "")
+      || [...new Set(parseItems<GrnItem & { supplierName?: string }>(g.items).map(it => (it.supplierName || "").trim()).filter(Boolean))].join(", ");
+    // Invoice reminder: who to WhatsApp — the PO's Contact #, else the Supplier Directory's, else a number typed for this GRR.
+    const po = g.poId != null ? poById.get(g.poId) : undefined;
+    const ds = dirByName.get(supplierName.trim().toLowerCase());
+    const remindedOn = g.invoiceRemindedAt ? karachiDay(new Date(g.invoiceRemindedAt)) : null;
+    return { ...g, poPartial: g.poId != null && poPartial.has(g.poId), supplierName,
+      waPhone: waNumber(po?.phone) || waNumber(ds?.contact) || waNumber(g.invoiceContactPhone),
+      waPerson: (po?.person || ds?.person || "").trim() || null,
+      remindDue: reminderDue(String(g.date).slice(0, 10), today, remindedOn, !!(g.invNo && g.invNo.trim())),
+      remindedOn };
+  });
 
   return <GrnClient rows={withSupplier} openPos={openPos} checklist={checklist} />;
 }

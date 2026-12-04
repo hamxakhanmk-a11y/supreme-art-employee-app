@@ -611,6 +611,10 @@ export const grns = pgTable("grns", {
   receivedBy: varchar("received_by", { length: 120 }),
   verifiedBy: varchar("verified_by", { length: 120 }),
   items: text("items").notNull().default("[]"),      // [{srNo,gatePassNo,supplierName,item,quantity,remarks}]
+  // Invoice reminder (lib/invoiceReminder.ts): the last WhatsApp chase and who did it; a number typed for it.
+  invoiceRemindedAt: timestamp("invoice_reminded_at"),
+  invoiceRemindedBy: varchar("invoice_reminded_by", { length: 120 }),
+  invoiceContactPhone: varchar("invoice_contact_phone", { length: 30 }),
   createdByUserId: integer("created_by_user_id"),
   createdByName: varchar("created_by_name", { length: 120 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
