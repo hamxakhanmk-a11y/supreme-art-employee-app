@@ -13,6 +13,10 @@ export function lastDueDay(n: number): number | null {
 
 const dayNo = (d: string) => Math.floor(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86400000);
 
+/** Whole days from one YYYY-MM-DD date to another. */
+export const daysBetween = (from: string, to: string) => dayNo(to) - dayNo(from);
+
+
 /** Should the WhatsApp button blink today? Dates are YYYY-MM-DD (Karachi). */
 export function reminderDue(grnDate: string, today: string, remindedOn: string | null, hasInvoice: boolean): boolean {
   if (hasInvoice || !grnDate || !today) return false;
@@ -35,13 +39,37 @@ export function waNumber(raw: string | null | undefined): string | null {
   return null;
 }
 
-/** The ready-to-send message about a GRR whose invoice hasn't come. */
-export function invoiceMessage(p: { person?: string | null; user: string; items: string[]; poNo?: string | null; grnNo: string; date: string }): string {
+/**
+ * The ready-to-send message about a GRR whose invoice hasn't come, written like a formal letter (WhatsApp
+ * keeps the line breaks; *…* is bold there).
+ */
+export function invoiceMessage(p: { person?: string | null; user: string; items: string[]; poNo?: string | null; grnNo: string; date: string; days?: number | null }): string {
   const items = p.items.map(s => s.trim()).filter(Boolean);
-  const what = items.length ? items.join(", ") : "the goods";
-  return `Assalam-o-Alaikum${p.person?.trim() ? ` ${p.person.trim()}` : ""}, this is ${p.user} from Supreme Art. `
-    + `We received ${what}${p.poNo ? ` against our PO #${p.poNo}` : ""} on ${p.date} (GRR #${p.grnNo}), `
-    + `but the invoice hasn't reached us yet. Kindly send it at the earliest. Thank you.`;
+  const ref = [p.poNo ? `PO #${p.poNo}` : "", `GRR #${p.grnNo}`].filter(Boolean).join(" / ");
+  const days = p.days != null && p.days > 0 ? p.days : null;
+  return [
+    `*Subject: Pending invoice — ${ref}*`,
+    "",
+    `Dear ${p.person?.trim() || "Sir/Madam"},`,
+    "",
+    "Assalam-o-Alaikum.",
+    "",
+    `This is with reference to ${p.poNo ? `our Purchase Order #${p.poNo}` : "our recent order"}. We received the following material on ${p.date} (our Goods Receipt #${p.grnNo}):`,
+    "",
+    ...(items.length ? items.map((it, i) => `${i + 1}. ${it}`) : ["• the goods as per the order"]),
+    "",
+    days ? `It has now been *${days} day${days === 1 ? "" : "s"}* since the delivery, and the invoice for this supply has not yet reached us.`
+      : "The invoice for this supply has not yet reached us.",
+    "",
+    "We kindly request you to send the invoice at your earliest convenience, so that we may complete our records and proceed with the payment process.",
+    "",
+    "Thank you for your cooperation.",
+    "",
+    "Regards,",
+    p.user,
+    "Procurement Department",
+    "Supreme Art",
+  ].join("\n");
 }
 
 export const waLink = (phone: string, text: string) => `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;

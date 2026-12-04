@@ -4,7 +4,7 @@ import { and, desc, isNotNull, notInArray } from "drizzle-orm";
 import { requireModule } from "@/lib/pageGuard";
 import { ensureProcurementTables, loadChecklist, parseItems, computePoReceipts, type PoItem, type GrnItem } from "@/lib/procurement";
 import { karachiNow } from "@/lib/gateTime";
-import { reminderDue, waNumber } from "@/lib/invoiceReminder";
+import { reminderDue, waNumber, daysBetween } from "@/lib/invoiceReminder";
 import GrnClient from "./GrnClient";
 
 // A timestamp's day in Karachi (YYYY-MM-DD).
@@ -64,7 +64,7 @@ export default async function GrnPage() {
       waPhone: waNumber(po?.phone) || waNumber(ds?.contact) || waNumber(g.invoiceContactPhone),
       waPerson: (po?.person || ds?.person || "").trim() || null,
       remindDue: reminderDue(String(g.date).slice(0, 10), today, remindedOn, !!(g.invNo && g.invNo.trim())),
-      remindedOn };
+      remindedOn, daysPending: daysBetween(String(g.date).slice(0, 10), today) };
   });
 
   return <GrnClient rows={withSupplier} openPos={openPos} checklist={checklist} />;
