@@ -9,6 +9,7 @@ import { useMemo, useState } from "react";
 import { usePageState } from "@/lib/usePageState";
 import { useCanEdit } from "@/components/MeProvider";
 import { useColumnFilters } from "@/components/ColumnFilter";
+import DescCell from "@/components/procurement/DescCell";
 import { parseItems, fmtDate, DEPARTMENTS, type DemandItem } from "@/lib/procurement";
 
 interface Demand {
@@ -21,6 +22,7 @@ interface Demand {
   deletedPo?: { label: string; detail: string } | null;   // its PO(s) deleted, as traced in the Activity Log
 }
 
+const demandNames = (d: { items: string }) => parseItems<DemandItem>(d.items).map(it => it.material || "").filter(s => s.trim());
 const blankItem = (n: number): DemandItem => ({ srNo: n, material: "", requiredFor: "", quantity: "", remarks: "" });
 
 // "numDesc" (highest demand number first) is the order the page has always loaded in.
@@ -160,6 +162,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
     requiredBy: { label: "Required by", kind: "search", get: d => fmtDate(d.requiredBy) },
     demandBy: { label: "Demand by", kind: "list", get: d => d.demandBy },
     department: { label: "Department", kind: "list", get: d => d.department },
+    desc: { label: "Description", kind: "search", get: d => demandNames(d) },
     status: { label: "Status", kind: "list", get: d => d.status ? d.status[0].toUpperCase() + d.status.slice(1) : "" },
     po: { label: "PO", kind: "search", get: d => [...(d.pos ?? []).map(p => `#${p.label}${p.cancelled ? " cancelled" : ""}`), ...(hasPo(d) || d.status === "cancelled" ? [] : [poDeleted(d) ? d.deletedPo!.label : "No PO"])] },
   });
@@ -217,12 +220,12 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
           <thead>
             <tr>
               <th>Demand # {cf.head("demandNo")}</th><th title="How many POs were made against the demand">POs {cf.head("pos")}</th><th>Date {cf.head("date")}</th><th>Required by {cf.head("requiredBy")}</th><th>Demand by {cf.head("demandBy")}</th>
-              <th>Department {cf.head("department")}</th><th className="num">Items</th><th>Status {cf.head("status")}</th><th>PO {cf.head("po")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th>
+              <th>Department {cf.head("department")}</th><th>Description {cf.head("desc")}</th><th className="num">Items</th><th>Status {cf.head("status")}</th><th>PO {cf.head("po")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No demands match the column filters." : q.trim() ? "No demands match your search." : poTab === "nopo" ? "Every demand here has a PO." : poTab === "po" ? "No PO made against a demand yet." : poTab === "cancelled" ? "No cancelled demands." : "No demands yet."}</td></tr>
+              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No demands match the column filters." : q.trim() ? "No demands match your search." : poTab === "nopo" ? "Every demand here has a PO." : poTab === "po" ? "No PO made against a demand yet." : poTab === "cancelled" ? "No cancelled demands." : "No demands yet."}</td></tr>
             ) : shown.map(d => (
               <tr
                 key={d.id}
@@ -236,6 +239,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
                 <td>{fmtDate(d.requiredBy)}</td>
                 <td>{d.demandBy || "—"}</td>
                 <td>{d.department || "—"}</td>
+                <DescCell names={demandNames(d)} />
                 <td className="num">{parseItems<DemandItem>(d.items).length}</td>
                 <td onClick={e => e.stopPropagation()}><StatusCell d={d} canCancel={canCancel} onCancel={() => setCancelling(d)} onRestore={() => restore(d)} /></td>
                 <td onClick={e => e.stopPropagation()}>{isCancelled(d) && !(d.pos ?? []).length ? <span style={{ color: "var(--text3)" }}>—</span> : <PoCell pos={d.pos ?? []} range={reportRange} deleted={poDeleted(d) ? d.deletedPo! : null} demandCancelled={isCancelled(d)} />}</td>

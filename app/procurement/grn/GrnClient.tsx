@@ -2,6 +2,7 @@
 import Link from "next/link";
 import ReportExportControls, { useReportRange, StatChip } from "@/components/ReportExportControls";
 import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
+import DescCell from "@/components/procurement/DescCell";
 import { cmpText } from "@/lib/listTools";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -202,6 +203,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
     dcNo: { label: "DC No", kind: "search", get: g => g.dcNo },
     poNo: { label: "PO #", kind: "search", get: g => (g.poNo != null ? `#${docNoLabel(g.poNo, g.registered)}` : "") },
     date: { label: "Date", kind: "search", get: g => fmtDate(g.date) },
+    desc: { label: "Description", kind: "search", get: g => parseItems<GrnItem>(g.items).map(it => it.item || "").filter(s => s.trim()) },
     qc: { label: "QC", kind: "list", get: g => qcText(parseInspection(g.inspection).result) },
     category: { label: "Category", kind: "list", get: g => checklistLabels(checklist, parseInspection(g.inspection).categories).split(", ").filter(Boolean) },
     grammage: { label: "Grammage", kind: "search", get: g => parseInspection(g.inspection).grammage },
@@ -405,10 +407,10 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
       {cf.modal}
       <div className="card fit-card">
         <table>
-          <thead><tr><th>Gate Pass No {cf.head("gatePass")}</th><th>GRR # {cf.head("grnNo")}</th><th>Inv No {cf.head("invNo")}</th><th>DC No {cf.head("dcNo")}</th><th>PO # {cf.head("poNo")}</th><th>Date {cf.head("date")}</th><th className="num">Items</th><th style={{ textAlign: "center" }}>QC {cf.head("qc")}</th><th>Category {cf.head("category")}</th><th>Grammage {cf.head("grammage")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr></thead>
+          <thead><tr><th>Gate Pass No {cf.head("gatePass")}</th><th>GRR # {cf.head("grnNo")}</th><th>Inv No {cf.head("invNo")}</th><th>DC No {cf.head("dcNo")}</th><th>PO # {cf.head("poNo")}</th><th>Date {cf.head("date")}</th><th>Description {cf.head("desc")}</th><th className="num">Items</th><th style={{ textAlign: "center" }}>QC {cf.head("qc")}</th><th>Category {cf.head("category")}</th><th>Grammage {cf.head("grammage")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr></thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No GRRs match the column filters." : qs ? "No GRRs match your search." : invFilter === "pending" ? "No GRRs pending an invoice." : invFilter === "final" ? "No finalised GRRs yet." : invFilter === "rejected" ? "No GRRs with goods rejected by QC." : `No GRRs${listFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
+              <tr><td colSpan={12} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No GRRs match the column filters." : qs ? "No GRRs match your search." : invFilter === "pending" ? "No GRRs pending an invoice." : invFilter === "final" ? "No finalised GRRs yet." : invFilter === "rejected" ? "No GRRs with goods rejected by QC." : `No GRRs${listFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
             ) : shown.map(g => (
               <tr
                 key={g.id}
@@ -424,6 +426,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
                 <td>{g.dcNo && g.dcNo.trim() ? g.dcNo : <span style={{ color: "var(--text3)" }}>—</span>}</td>
                 <td>{g.poNo != null ? `#${docNoLabel(g.poNo, g.registered)}` : "—"}</td>
                 <td>{fmtDate(g.date)}</td>
+                <DescCell names={parseItems<GrnItem>(g.items).map(it => it.item || "")} />
                 <td className="num">{parseItems<GrnItem>(g.items).length}</td>
                 <td style={{ textAlign: "center" }}><QcBadge result={parseInspection(g.inspection).result} /></td>
                 <td>{checklistLabels(checklist, parseInspection(g.inspection).categories) || <span style={{ color: "var(--text3)" }}>—</span>}</td>

@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { usePageState } from "@/lib/usePageState";
 import { useCanEdit } from "@/components/MeProvider";
+import DescCell from "@/components/procurement/DescCell";
 import { useColumnFilters } from "@/components/ColumnFilter";
 import { parseItems, fmtDate, poLineMoney, fmtMoney, poGrandTotal, poWholeDiscount, poDiscountInput, financialYear, normSupplier, docNoLabel, UNREGISTERED_YEAR_LIMIT, PO_DEFAULT_TERMS, PO_DEFAULT_TAX, type PoItem, type DemandItem } from "@/lib/procurement";
 
@@ -21,6 +22,7 @@ interface Po {
   cancelledAt?: string | null; cancelledBy?: string | null; cancelReason?: string | null;   // PO tab → Cancel
   grrs?: { id: number; label: string; invoicePending: boolean; date?: string }[];   // the GRR(s) made against it
 }
+const poNames = (p: { items: string }) => parseItems<PoItem>(p.items).map(it => it.description || it.item || "").filter(s => s.trim());
 interface OpenDemand {
   id: number; demandNo: number; demandBy: string | null; items: string;
 }
@@ -311,6 +313,7 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
     grrCount: { label: "GRRs", kind: "list", get: p => String(p.grrs?.length ?? 0) },
     date: { label: "Date", kind: "search", get: p => fmtDate(p.date) },
     supplier: { label: "Supplier", kind: "list", get: p => p.supplierName },
+    desc: { label: "Description", kind: "search", get: p => poNames(p) },
     delivery: { label: "Delivery", kind: "search", get: p => fmtDate(p.expectedDate) },
     tax: { label: "Tax status", kind: "list", get: p => (p.registered === true ? "Registered" : p.registered === false ? "Unregistered" : "") },
     status: { label: "Status", kind: "list", get: p => (p.status === "cancelled" ? "Cancelled" : p.status === "closed" ? "Closed" : p.receivedAt ? "Received" : "Pending") },
@@ -544,11 +547,11 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
       <div className="card fit-card">
         <table>
           <thead>
-            <tr><th>PO # {cf.head("poNo")}</th><th>Demand # {cf.head("demandNo")}</th><th title="How many GRRs were made against the PO">GRRs {cf.head("grrCount")}</th><th>Date {cf.head("date")}</th><th>Supplier {cf.head("supplier")}</th><th>Delivery {cf.head("delivery")}</th><th className="num">Items</th><th>Tax status {cf.head("tax")}</th><th>Status {cf.head("status")}</th><th>GRR {cf.head("grr")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr>
+            <tr><th>PO # {cf.head("poNo")}</th><th>Demand # {cf.head("demandNo")}</th><th title="How many GRRs were made against the PO">GRRs {cf.head("grrCount")}</th><th>Date {cf.head("date")}</th><th>Supplier {cf.head("supplier")}</th><th>Delivery {cf.head("delivery")}</th><th>Description {cf.head("desc")}</th><th className="num">Items</th><th>Tax status {cf.head("tax")}</th><th>Status {cf.head("status")}</th><th>GRR {cf.head("grr")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr>
           </thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No purchase orders match the column filters." : qs ? "No purchase orders match your search." : recvTab === "pending" ? "Nothing pending — every PO here is received." : recvTab === "received" ? "No PO marked received yet." : recvTab === "nogrr" ? "Every received PO has its GRR." : recvTab === "cancelled" ? "No cancelled POs." : `No purchase orders${taxFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
+              <tr><td colSpan={12} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No purchase orders match the column filters." : qs ? "No purchase orders match your search." : recvTab === "pending" ? "Nothing pending — every PO here is received." : recvTab === "received" ? "No PO marked received yet." : recvTab === "nogrr" ? "Every received PO has its GRR." : recvTab === "cancelled" ? "No cancelled POs." : `No purchase orders${taxFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
             ) : shown.map(p => (
               <tr
                 key={p.id}
@@ -571,6 +574,7 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
                   )}
                 </td>
                 <td>{fmtDate(p.expectedDate)}</td>
+                <DescCell names={poNames(p)} />
                 <td className="num">{parseItems<PoItem>(p.items).length}</td>
                 <td><TaxCell p={p} /></td>
                 <td onClick={e => e.stopPropagation()}><ReceiveCell p={p} canReceive={canReceive} canCancel={canCancel} onMark={() => setMarking(p)} onUndo={() => undoReceived(p)} onRestore={() => restorePo(p)} /></td>
