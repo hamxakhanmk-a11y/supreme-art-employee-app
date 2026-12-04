@@ -38,8 +38,10 @@ export default async function GrnPage() {
   }).filter(p => p.outstanding.length > 0);
 
   // Each GRR's supplier: its PO's; a GRR made without a PO keeps the one typed on its lines, if any.
-  const poSupplier = new Map((await db.select({ id: purchaseOrders.id, supplierName: purchaseOrders.supplierName }).from(purchaseOrders)).map(p => [p.id, p.supplierName || ""]));
-  const withSupplier = rows.map(g => ({ ...g, supplierName: (g.poId != null ? poSupplier.get(g.poId) : "")
+  const poList = await db.select({ id: purchaseOrders.id, supplierName: purchaseOrders.supplierName, status: purchaseOrders.status }).from(purchaseOrders);
+  const poSupplier = new Map(poList.map(p => [p.id, p.supplierName || ""]));
+  const poPartial = new Set(poList.filter(p => p.status === "partial").map(p => p.id));   // its PO only partly received
+  const withSupplier = rows.map(g => ({ ...g, poPartial: g.poId != null && poPartial.has(g.poId), supplierName: (g.poId != null ? poSupplier.get(g.poId) : "")
     || [...new Set(parseItems<GrnItem & { supplierName?: string }>(g.items).map(it => (it.supplierName || "").trim()).filter(Boolean))].join(", ") }));
 
   return <GrnClient rows={withSupplier} openPos={openPos} checklist={checklist} />;

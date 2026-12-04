@@ -19,6 +19,7 @@ interface Grn {
   registered: boolean | null;
   date: string; verifiedBy: string | null; receivedBy: string | null; items: string;
   supplierName?: string;   // its PO's supplier
+  poPartial?: boolean;     // its PO is only partly received so far
 }
 interface OutLine { poSrNo: number; item: string; uom: string; remaining: string; ordered: string }
 interface OpenPo {
@@ -432,7 +433,8 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
                   ? g.invNo
                   : <span style={{ padding: "2px 8px", borderRadius: 999, background: "#fef3c7", color: "#B45309", fontSize: 10.5, fontWeight: 700 }}>Pending</span>}</td>
                 <td style={wrapCell}>{g.dcNo && g.dcNo.trim() ? g.dcNo : <span style={{ color: "var(--text3)" }}>—</span>}</td>
-                <td>{g.poNo != null ? `#${docNoLabel(g.poNo, g.registered)}` : "—"}</td>
+                <td>{g.poNo != null ? `#${docNoLabel(g.poNo, g.registered)}` : "—"}
+                  {g.poPartial && <div title="This GRR's PO is only partly received — the rest of the order is still to come" style={{ fontSize: 10.5, fontWeight: 700, color: "#B45309", lineHeight: 1.2 }}>PO part done</div>}</td>
                 <td>{fmtDate(g.date)}</td>
                 <td className="num">{parseItems<GrnItem>(g.items).length}</td>
                 <td style={{ textAlign: "center" }}><QcBadge result={parseInspection(g.inspection).result} /></td>

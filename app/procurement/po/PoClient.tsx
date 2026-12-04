@@ -69,7 +69,7 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
   const [cancelling, setCancelling] = useState<Po | null>(null);
   // Pending = goods not in yet; Received = marked received (its GRR follows).
   // No GRR = marked received but no GRR made against it yet (a closed PO isn't waiting for one).
-  const [recvTab, setRecvTab] = usePageState<"all" | "pending" | "received" | "nogrr" | "cancelled">("recvTab", "all");
+  const [recvTab, setRecvTab] = usePageState<"all" | "pending" | "received" | "partial" | "nogrr" | "cancelled">("recvTab", "all");
   const [marking, setMarking] = useState<Po | null>(null);
   const [open, setOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
@@ -276,8 +276,9 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
   const isPending = (p: Po) => !p.receivedAt && !isCancelled(p);
   const isReceived = (p: Po) => !!p.receivedAt && !isCancelled(p);
   const noGrr = (p: Po) => isReceived(p) && p.status !== "closed" && !(p.grrs?.length);
-  const recvCounts = { all: taxRows.length, pending: taxRows.filter(isPending).length, received: taxRows.filter(isReceived).length, nogrr: taxRows.filter(noGrr).length, cancelled: taxRows.filter(isCancelled).length };
-  const shownRows = taxRows.filter(p => recvTab === "all" ? true : recvTab === "pending" ? isPending(p) : recvTab === "received" ? isReceived(p) : recvTab === "cancelled" ? isCancelled(p) : noGrr(p));
+  const isPartial = (p: Po) => isReceived(p) && p.status === "partial";   // GRRs cover only part of the order
+  const recvCounts = { all: taxRows.length, pending: taxRows.filter(isPending).length, received: taxRows.filter(isReceived).length, partial: taxRows.filter(isPartial).length, nogrr: taxRows.filter(noGrr).length, cancelled: taxRows.filter(isCancelled).length };
+  const shownRows = taxRows.filter(p => recvTab === "all" ? true : recvTab === "pending" ? isPending(p) : recvTab === "received" ? isReceived(p) : recvTab === "partial" ? isPartial(p) : recvTab === "cancelled" ? isCancelled(p) : noGrr(p));
 
   async function restorePo(p: Po) {
     if (!confirm(`Restore PO #${docNoLabel(p.poNo, p.registered)}? It goes back to Pending, and its demand to Ordered.`)) return;
@@ -316,7 +317,7 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
     desc: { label: "Description", kind: "search", get: p => poNames(p) },
     delivery: { label: "Delivery", kind: "search", get: p => fmtDate(p.expectedDate) },
     tax: { label: "Tax status", kind: "list", get: p => (p.registered === true ? "Registered" : p.registered === false ? "Unregistered" : "") },
-    status: { label: "Status", kind: "list", get: p => (p.status === "cancelled" ? "Cancelled" : p.status === "closed" ? "Closed" : p.receivedAt ? "Received" : "Pending") },
+    status: { label: "Status", kind: "list", get: p => (p.status === "cancelled" ? "Cancelled" : p.status === "closed" ? "Closed" : p.receivedAt ? (p.status === "partial" ? "Partly received" : "Received") : "Pending") },
     grr: { label: "GRR", kind: "search", get: p => (p.grrs ?? []).map(g => `#${g.label}`) },
   });
   const shown = cf.rows;
@@ -324,12 +325,12 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
 
   return (
     <div className="fade-up">
-      <ReportExportControls range={reportRange} filename="po-register" sheet={{sheetName:"Purchase Orders", title:"PURCHASE ORDER REGISTER", headers:["Supplier","PO #","Demand #","Date","Delivery","Items","Total (Rs)","Status","GRR #","GRRs","Order placed by","Tax status"], colWidths:[34,12,12,14,14,10,18,20,22,8,24,18], rows:shown.map(p=>[p.supplierName,docNoLabel(p.poNo,p.registered),p.demandNo,fmtDate(p.date),fmtDate(p.expectedDate),parseItems<PoItem>(p.items).length,poGrandTotal(parseItems<PoItem>(p.items),p.discount),p.status==="cancelled"?`Cancelled ${fmtDate(String(p.cancelledAt??"").slice(0,10))}${p.cancelReason?" — "+p.cancelReason:""}`:p.status==="closed"?"Closed":p.receivedAt?`Received ${fmtDate(String(p.receivedAt).slice(0,10))}`:"Pending",(p.grrs??[]).length?`${(p.grrs??[]).map(g=>g.label+(g.invoicePending?" (invoice pending)":"")).join(", ")}${p.status==="partial"?" · part done":""}`:"No GRR",(p.grrs??[]).length,p.orderPlacedBy,p.registered===true?"Registered":p.registered===false?"Unregistered":"Unmarked"])}} chips={<StatChip label="Purchase orders" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search PO, supplier, item…" />} sort={<SortBy options={PO_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? (open ? <button onClick={() => setOpen(false)} className="btn btn-primary">✕ Close</button> : <>{taxFilter !== "unreg" && <button onClick={() => startCreate(true)} className="btn btn-primary">＋ Registered PO</button>}{taxFilter !== "reg" && <button onClick={() => startCreate(false)} className="btn" style={{ borderColor: "#9A3412", color: "#9A3412" }}>＋ Unregistered PO</button>}</>) : null} />
+      <ReportExportControls range={reportRange} filename="po-register" sheet={{sheetName:"Purchase Orders", title:"PURCHASE ORDER REGISTER", headers:["Supplier","PO #","Demand #","Date","Delivery","Items","Total (Rs)","Status","GRR #","GRRs","Order placed by","Tax status"], colWidths:[34,12,12,14,14,10,18,20,22,8,24,18], rows:shown.map(p=>[p.supplierName,docNoLabel(p.poNo,p.registered),p.demandNo,fmtDate(p.date),fmtDate(p.expectedDate),parseItems<PoItem>(p.items).length,poGrandTotal(parseItems<PoItem>(p.items),p.discount),p.status==="cancelled"?`Cancelled ${fmtDate(String(p.cancelledAt??"").slice(0,10))}${p.cancelReason?" — "+p.cancelReason:""}`:p.status==="closed"?"Closed":p.receivedAt?`${p.status==="partial"?"Partly received":"Received"} ${fmtDate(String(p.receivedAt).slice(0,10))}`:"Pending",(p.grrs??[]).length?`${(p.grrs??[]).map(g=>g.label+(g.invoicePending?" (invoice pending)":"")).join(", ")}${p.status==="partial"?" · part done":""}`:"No GRR",(p.grrs??[]).length,p.orderPlacedBy,p.registered===true?"Registered":p.registered===false?"Unregistered":"Unmarked"])}} chips={<StatChip label="Purchase orders" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search PO, supplier, item…" />} sort={<SortBy options={PO_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? (open ? <button onClick={() => setOpen(false)} className="btn btn-primary">✕ Close</button> : <>{taxFilter !== "unreg" && <button onClick={() => startCreate(true)} className="btn btn-primary">＋ Registered PO</button>}{taxFilter !== "reg" && <button onClick={() => startCreate(false)} className="btn" style={{ borderColor: "#9A3412", color: "#9A3412" }}>＋ Unregistered PO</button>}</>) : null} />
       <div className="no-print" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
         <div className="tabs" role="tablist" aria-label="Goods received">
-          {([["all", "All"], ["pending", "Pending"], ["received", "Received"], ["nogrr", "Received · no GRR"], ["cancelled", "Cancelled"]] as const).map(([k, label]) => (
+          {([["all", "All"], ["pending", "Pending"], ["received", "Received"], ["partial", "Partly received"], ["nogrr", "Received · no GRR"], ["cancelled", "Cancelled"]] as const).map(([k, label]) => (
             <button key={k} role="tab" aria-selected={recvTab === k} className={`tab${recvTab === k ? " active" : ""}`} onClick={() => setRecvTab(k)}
-              title={k === "pending" ? "Goods not in yet" : k === "received" ? "Goods physically in — marked received; the GRR follows" : k === "nogrr" ? "Goods in, but no GRR made yet" : k === "cancelled" ? "Cancelled on the PO tab — nothing more will come against them" : "Every PO"}>
+              title={k === "pending" ? "Goods not in yet" : k === "received" ? "Goods physically in — marked received; the GRR follows" : k === "partial" ? "GRRs so far cover only part of the order — the rest is still to come" : k === "nogrr" ? "Goods in, but no GRR made yet" : k === "cancelled" ? "Cancelled on the PO tab — nothing more will come against them" : "Every PO"}>
               {label} <span style={{ opacity: 0.8 }}>{recvCounts[k]}</span>
             </button>
           ))}
@@ -553,7 +554,7 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
           </thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={12} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No purchase orders match the column filters." : qs ? "No purchase orders match your search." : recvTab === "pending" ? "Nothing pending — every PO here is received." : recvTab === "received" ? "No PO marked received yet." : recvTab === "nogrr" ? "Every received PO has its GRR." : recvTab === "cancelled" ? "No cancelled POs." : `No purchase orders${taxFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
+              <tr><td colSpan={12} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No purchase orders match the column filters." : qs ? "No purchase orders match your search." : recvTab === "pending" ? "Nothing pending — every PO here is received." : recvTab === "received" ? "No PO marked received yet." : recvTab === "partial" ? "No PO is partly received." : recvTab === "nogrr" ? "Every received PO has its GRR." : recvTab === "cancelled" ? "No cancelled POs." : `No purchase orders${taxFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
             ) : shown.map(p => (
               <tr
                 key={p.id}
@@ -665,6 +666,15 @@ function ReceiveCell({ p, canReceive, canCancel, onMark, onUndo, onRestore }: { 
       ? <button type="button" onClick={onMark} title="The goods have arrived — mark this PO received, then its GRR can be made"
           style={{ ...pill, cursor: "pointer", background: "#e0f2fe", color: "#185FA5", borderColor: "#185FA5", whiteSpace: "normal", borderRadius: 10, lineHeight: 1.25 }}>Pending · Mark received</button>
       : <span style={{ ...pill, background: "#e0f2fe", color: "#185FA5", borderColor: "transparent" }}>Pending</span>;
+  }
+  // Partly received: the GRRs so far cover only part of what was ordered — amber, until the rest comes in.
+  if (p.status === "partial") {
+    return (
+      <span title={`Goods arrived ${fmtDate(String(p.receivedAt).slice(0, 10))}${p.receivedBy ? ` (marked by ${p.receivedBy})` : ""} — the GRRs so far cover only part of the order; the rest is still to come.`}
+        style={{ ...pill, display: "inline-block", background: "#fef3c7", color: "#B45309", borderColor: "transparent", borderRadius: 10 }}>
+        <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1.25 }}><span>◐ Partly received</span><span>{fmtDate(String(p.receivedAt).slice(0, 10))}</span></span>
+      </span>
+    );
   }
   const label = <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", lineHeight: 1.25 }}><span>✓ Received</span><span>{fmtDate(String(p.receivedAt).slice(0, 10))}</span></span>;
   return (
