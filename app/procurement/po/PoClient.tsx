@@ -586,7 +586,7 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
                   <Link href={`/procurement/po/${p.id}`} className="btn btn-xs" style={{ marginRight: 4 }}>View</Link>
                   {canEdit && <button onClick={() => openEdit(p)} className="btn btn-xs" style={{ marginRight: 4 }}>Edit</button>}
                   {canCancel && p.status === "open" && !p.receivedAt && !(p.grrs?.length) && <button onClick={() => setCancelling(p)} className="btn btn-xs" style={{ marginRight: 4, color: "#B45309" }} title="Nothing will come against this PO — mark it cancelled (it stays on the list)">Cancel</button>}
-                  {canDelete && <button onClick={() => del(p)} className="btn btn-xs" style={{ color: "#A32D2D" }}>Delete</button>}
+                  {canDelete && <button onClick={() => del(p)} className="btn btn-xs btn-restricted">Delete</button>}
                 </td>
               </tr>
             ))}

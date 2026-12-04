@@ -443,7 +443,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
                 <td className="no-print" style={{ textAlign: "right" }} onClick={e => e.stopPropagation()}>
                   <Link href={`/procurement/grn/${g.id}`} className="btn btn-xs" style={{ marginRight: 4 }}>View</Link>
                   {canEdit && <button onClick={() => openEdit(g)} className="btn btn-xs" style={{ marginRight: 4 }}>Edit</button>}
-                  {canDelete && <button onClick={() => del(g)} className="btn btn-xs" style={{ color: "#A32D2D" }}>Delete</button>}
+                  {canDelete && <button onClick={() => del(g)} className="btn btn-xs btn-restricted">Delete</button>}
                 </td>
               </tr>
             ))}

@@ -81,8 +81,8 @@ export default function ArchiveClient({ items, kinds, canRestore, canPurge, kind
               <FragmentRow key={a.id} a={a} open={open === a.id} onToggle={() => setOpen(open === a.id ? null : a.id)} badge={<Badge k={a.kind} />}
                 actions={a.erased ? <span className="muted" style={{ fontSize: 12 }} title="Deleted before the Archive existed — the document was erased, only the Activity Log line is left">Erased · can&apos;t restore</span> : <>
                   <button className="btn btn-xs" style={{ marginRight: 4 }} onClick={() => setOpen(open === a.id ? null : a.id)}>{open === a.id ? "Hide" : "View"}</button>
-                  {canRestore[a.kind] && <button className="btn btn-xs" style={{ marginRight: 4 }} disabled={busy === a.id} onClick={() => restore(a)}>Restore</button>}
-                  {canPurge && <button className="btn btn-xs" style={{ color: "#A32D2D" }} disabled={busy === a.id} onClick={() => purge(a)}>Delete for good</button>}
+                  {canRestore[a.kind] && <button className="btn btn-xs btn-restricted" style={{ marginRight: 4 }} disabled={busy === a.id} onClick={() => restore(a)}>Restore</button>}
+                  {canPurge && <button className="btn btn-xs btn-restricted" disabled={busy === a.id} onClick={() => purge(a)}>Delete for good</button>}
                 </>} />
             ))}
           </tbody>

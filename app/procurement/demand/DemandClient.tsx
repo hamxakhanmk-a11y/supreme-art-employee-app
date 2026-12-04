@@ -252,7 +252,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
                 <td className="no-print" style={{ textAlign: "right" }} onClick={e => e.stopPropagation()}>
                   <Link href={`/procurement/demand/${d.id}`} className="btn btn-xs" style={{ marginRight: 4 }}>View</Link>
                   {canEdit && <button onClick={() => openEdit(d)} className="btn btn-xs" style={{ marginRight: 4 }}>Edit</button>}
-                  {canDelete && <button onClick={() => del(d)} className="btn btn-xs" style={{ color: "#A32D2D" }}>Delete</button>}
+                  {canDelete && <button onClick={() => del(d)} className="btn btn-xs btn-restricted">Delete</button>}
                 </td>
               </tr>
             ))}

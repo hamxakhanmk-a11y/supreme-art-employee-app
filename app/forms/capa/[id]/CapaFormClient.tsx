@@ -103,7 +103,7 @@ export default function CapaFormClient({ capa }: { capa: Capa }) {
                 ✓ Close CAPA
               </button>
             )}
-            {canDelete && <button className="btn btn-danger-soft btn-sm" onClick={remove}>Delete</button>}
+            {canDelete && <button className="btn btn-restricted btn-sm" onClick={remove}>Delete</button>}
           </>
         )}
         <button className="btn btn-print" onClick={() => window.print()}>🖨 Print / PDF</button>

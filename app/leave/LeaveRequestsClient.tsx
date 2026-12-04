@@ -182,7 +182,7 @@ export default function LeaveRequestsClient({ initial, employees, leaveTypes, ac
                           </>
                         )}
                         {e && <Link href={`/employees/${e.id}/leave`} className="btn btn-sm">History</Link>}
-                        {canDelete && <button onClick={() => remove(r)} className="btn btn-danger-soft btn-sm">Delete</button>}
+                        {canDelete && <button onClick={() => remove(r)} className="btn btn-restricted btn-sm">Delete</button>}
                       </div>
                     </td>
                   </tr>
