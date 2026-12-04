@@ -7,7 +7,7 @@ import { cmpText } from "@/lib/listTools";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { usePageState } from "@/lib/usePageState";
-import { useCanEdit, useMe } from "@/components/MeProvider";
+import { useCanEdit } from "@/components/MeProvider";
 import { invoiceMessage, waLink, waNumber } from "@/lib/invoiceReminder";
 import QcBadge, { qcText } from "@/components/procurement/QcBadge";
 import { useColumnFilters } from "@/components/ColumnFilter";
@@ -161,7 +161,6 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
   }
   // The WhatsApp invoice reminder: open the chat with the message typed (in the click itself, so the browser
   // doesn't block it), then record the click so the blink hides until the next reminder day.
-  const me = useMe();
   async function chase(g: Grn) {
     let phone = g.waPhone || null, typed = "";
     if (!phone) {
@@ -172,8 +171,8 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
       typed = v.trim();
     }
     const items = parseItems<GrnItem>(g.items).map(it => [it.item, it.quantity].filter(s => s && String(s).trim()).join(" — "));
-    const text = invoiceMessage({ person: g.waPerson, user: me.user?.name || "Procurement", items,
-      poNo: g.poNo != null ? docNoLabel(g.poNo, g.registered) : null, grnNo: docNoLabel(g.grnNo, g.registered), date: fmtDate(g.date), days: g.daysPending });
+    const text = invoiceMessage({ person: g.waPerson, items,
+      poNo: g.poNo != null ? docNoLabel(g.poNo, g.registered) : null, date: fmtDate(g.date), days: g.daysPending });
     window.open(waLink(phone, text), "_blank", "noopener");
     const res = await fetch(`/api/procurement/grns/${g.id}/invoice-reminder`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(typed ? { phone: typed } : {}) });
     if (res.ok) router.refresh(); else alert((await res.json().catch(() => ({}))).error || "Couldn't save the reminder");

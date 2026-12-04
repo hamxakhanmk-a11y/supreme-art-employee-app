@@ -41,20 +41,21 @@ export function waNumber(raw: string | null | undefined): string | null {
 
 /**
  * The ready-to-send message about a GRR whose invoice hasn't come, written like a formal letter (WhatsApp
- * keeps the line breaks; *…* is bold there).
+ * keeps the line breaks; *…* is bold there). It goes to the supplier, so no internal numbers (GRR #): only
+ * the PO, and it is always signed by the procurement head, whoever clicks.
  */
-export function invoiceMessage(p: { person?: string | null; user: string; items: string[]; poNo?: string | null; grnNo: string; date: string; days?: number | null }): string {
+export const INVOICE_SIGNATORY = "Eng. Amir Shahzad";
+export function invoiceMessage(p: { person?: string | null; items: string[]; poNo?: string | null; date: string; days?: number | null }): string {
   const items = p.items.map(s => s.trim()).filter(Boolean);
-  const ref = [p.poNo ? `PO #${p.poNo}` : "", `GRR #${p.grnNo}`].filter(Boolean).join(" / ");
   const days = p.days != null && p.days > 0 ? p.days : null;
   return [
-    `*Subject: Pending invoice — ${ref}*`,
+    `*Subject: Pending invoice${p.poNo ? ` — PO #${p.poNo}` : ""}*`,
     "",
     `Dear ${p.person?.trim() || "Sir/Madam"},`,
     "",
     "Assalam-o-Alaikum.",
     "",
-    `This is with reference to ${p.poNo ? `our Purchase Order #${p.poNo}` : "our recent order"}. We received the following material on ${p.date} (our Goods Receipt #${p.grnNo}):`,
+    `This is with reference to ${p.poNo ? `our Purchase Order #${p.poNo}` : "our recent order"}. We received the following material on ${p.date}:`,
     "",
     ...(items.length ? items.map((it, i) => `${i + 1}. ${it}`) : ["• the goods as per the order"]),
     "",
@@ -66,7 +67,7 @@ export function invoiceMessage(p: { person?: string | null; user: string; items:
     "Thank you for your cooperation.",
     "",
     "Regards,",
-    p.user,
+    INVOICE_SIGNATORY,
     "Procurement Department",
     "Supreme Art",
   ].join("\n");
