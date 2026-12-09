@@ -445,16 +445,12 @@ th.num, th.num-strong { text-align: right; }
    this strip it's hidden and the active chip gets a plain solid background
    instead, same colours, just not animated.
 
-   .app-body also gets a CSS zoom below 860px, scaling every page's text,
-   spacing and tables down together — most of this app's sizing is inline
-   px styles set per-component, not rem-based, so a root font-size tweak
-   wouldn't reach most of it; zoom scales the rendered pixels uniformly
-   without having to touch every component. Scoped to .app-body (not
-   html/body) so TopNav — sticky, with a position:fixed sign-out overlay —
-   stays at its real size and un-affected. ---------- */
+   Pages keep their real size on a phone (no shrinking zoom): text stays
+   readable and taps land where they look. Wide lists turn into cards
+   instead (see "Card tables" below). ---------- */
 .app-main { padding: 1.75rem; }
 @media (max-width: 860px) {
-  .app-body { flex-direction: column !important; align-items: stretch !important; zoom: 0.85; }
+  .app-body { flex-direction: column !important; align-items: stretch !important; }
   .app-sidebar {
     position: static !important;
     top: auto;
@@ -558,9 +554,6 @@ th.num, th.num-strong { text-align: right; }
   .app-main [style*="grid-template-columns:1fr 1fr 180px auto"],
   .app-main [style*="grid-template-columns: 180px 140px 1fr"],
   .app-main [style*="grid-template-columns:180px 140px 1fr"] { grid-template-columns: 1fr 1fr !important; }
-}
-@media (max-width: 480px) {
-  .app-body { zoom: 0.78; }
 }
 
 
@@ -1503,3 +1496,202 @@ a.od-line:hover { border-color: var(--brand); }
 .wa-btn.wa-blink { background: #25D366; color: #fff; animation: wa-blink 1s ease-in-out infinite; }
 @keyframes wa-blink { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(37,211,102,0.6); } 50% { opacity: 0.35; box-shadow: 0 0 0 5px rgba(37,211,102,0); } }
 @media (prefers-reduced-motion: reduce) { .wa-btn.wa-blink { animation: none; outline: 2px solid #25D366; outline-offset: 2px; } }
+
+/* =====================================================================
+   Screens of every size
+   ---------------------------------------------------------------------
+   Desktop  ≥ 1280px  the full layout.
+   Laptop / tablet landscape  861–1279px: a narrower sub-nav column, the top bar drops the date and shortens the
+            name so every section tab fits, and wide tables scroll sideways instead of squeezing their cells.
+   Phone / tablet portrait  ≤ 860px: the ☰ menu replaces the section tabs, sub-tabs are a chip strip, and
+            list tables marked .m-cards become cards (≤ 640px).
+   ===================================================================== */
+
+/* ---------- The ☰ phone menu (components/MobileNav.tsx) ---------- */
+.topnav-menu-btn { display: none; }
+@media (max-width: 860px) {
+  .topnav-menu-btn {
+    display: inline-flex; flex-direction: column; justify-content: center; gap: 4px;
+    width: 38px; height: 38px; padding: 0 9px; margin-left: -4px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--bg); cursor: pointer;
+  }
+  .topnav-menu-btn span { display: block; height: 2px; border-radius: 2px; background: var(--text); }
+  .topnav .topnav-modules { display: none !important; }
+  .topnav-row { flex-wrap: nowrap !important; min-height: 52px; }
+}
+.mnav-root { position: fixed; inset: 0; z-index: 200; }
+.mnav-backdrop { position: absolute; inset: 0; background: rgba(20,10,10,0.42); animation: mnavFade .18s ease-out; }
+.mnav-panel {
+  position: absolute; top: 0; bottom: 0; left: 0; width: min(86vw, 330px);
+  background: var(--bg); display: flex; flex-direction: column;
+  box-shadow: 6px 0 28px rgba(0,0,0,0.18); animation: mnavIn .22s cubic-bezier(.2,.8,.2,1);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.mnav-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px 16px; border-bottom: 1px solid var(--border); }
+.mnav-close { margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border); background: var(--bg2); font-size: 14px; cursor: pointer; color: var(--text); }
+.mnav-list { flex: 1; overflow-y: auto; padding: 8px 10px 16px; -webkit-overflow-scrolling: touch; }
+.mnav-group + .mnav-group { margin-top: 2px; }
+.mnav-mod {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  padding: 12px 12px; border: none; background: transparent; border-radius: 10px;
+  font: inherit; font-size: 15px; font-weight: 600; color: var(--text); text-decoration: none; cursor: pointer; text-align: left;
+}
+.mnav-group.active > .mnav-mod { color: var(--brand); background: var(--brand-soft); }
+.mnav-chev { font-size: 12px; color: var(--text3); }
+.mnav-subs { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 8px 12px; margin-left: 12px; border-left: 2px solid var(--border); }
+.mnav-sub { padding: 10px 12px; border-radius: 9px; font-size: 14px; font-weight: 500; color: var(--text); text-decoration: none; }
+.mnav-sub--report { color: var(--brand); font-weight: 600; }
+.mnav-sub.active { background: linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%); color: #fff; font-weight: 700; }
+.mnav-foot { border-top: 1px solid var(--border); padding: 12px 16px; font-size: 13px; }
+@keyframes mnavIn { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes mnavFade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mnav-panel, .mnav-backdrop { animation: none; } }
+@media print { .mnav-root, .topnav-menu-btn { display: none !important; } }
+
+/* ---------- Laptop / tablet landscape ---------- */
+@media (min-width: 861px) and (max-width: 1279px) {
+  .app-sidebar { width: 176px !important; min-width: 176px !important; padding: 12px 8px !important; }
+  .app-sidebar .sb-item { padding: 9px 12px; font-size: 12.5px; }
+  .app-main { padding: 1.1rem; }
+  .topnav-row { padding: 0 1rem !important; gap: 10px !important; }
+  .topnav-date { display: none; }
+  .topnav-brand-text { white-space: nowrap; }
+  .topnav-modules { margin-left: 0.25rem !important; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+  .topnav-modules::-webkit-scrollbar { display: none; }
+  .topnav-modules .mode-btn { flex: 0 0 auto; white-space: nowrap; padding: 6px 11px; font-size: 12.5px; }
+  /* Status pills and dates keep to one line; the table scrolls sideways rather than squeezing them letter by letter. */
+  .app-main td .badge, .app-main td [class*="pill"], .app-main td [class*="status"] { white-space: nowrap; }
+}
+@media (min-width: 861px) and (max-width: 1100px) {
+  .topnav-brand-text { display: none; }
+}
+
+/* ---------- Phones: touch-friendly ---------- */
+@media (max-width: 860px) {
+  /* Shown only on a phone / only on a computer. */
+  .m-hide-phone { display: none !important; }
+  /* The sidebar's extra box (the register's code legend) is shown in the page instead - see .m-only. */
+  .app-sidebar #sidebar-slot { display: none; }
+  /* Tap targets of at least ~36px, and inputs at 16px so the phone does not zoom in when one is tapped. */
+  .btn { min-height: 34px; }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: 16px; min-height: 38px; }
+  .app-sidebar .sb-item { padding: 8px 14px; font-size: 13px; }
+}
+.m-only { display: none; }
+@media (max-width: 860px) { .m-only { display: block; } }
+
+/* ---------- Card tables (components/ResponsiveTables.tsx) ----------
+   A table marked .m-cards becomes a list of cards on a phone. Hints a page can put on its cells:
+   .m-title  the card's heading (default: the first cell; on the table, .mt-N makes it column N)
+   .m-key    the number that matters, shown large
+   .m-hide   left off the phone card                           .m-full   takes the card's whole width
+   .m-actions buttons, laid along the bottom of the card. */
+@media (max-width: 640px) {
+  table.m-cards { min-width: 0 !important; width: 100% !important; background: transparent !important; border: 0 !important; font-size: 13px; }
+  table.m-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  table.m-cards, table.m-cards tbody, table.m-cards tfoot { display: block; }
+  table.m-cards tr {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 14px; margin: 0 0 10px; box-shadow: var(--shadow-sm);
+    transform: none !important; position: relative;
+  }
+  table.m-cards tr:hover { transform: none !important; }
+  table.m-cards td {
+    display: flex; flex-direction: column; gap: 2px; min-width: 0;
+    padding: 0 !important; border: 0 !important; background: transparent !important;
+    white-space: normal !important; text-align: left !important; font-size: 13px;
+    position: static !important; max-width: none !important; width: auto !important; word-break: break-word;
+  }
+  table.m-cards td::before {
+    content: attr(data-label); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em;
+    text-transform: uppercase; color: var(--text3); line-height: 1.2;
+  }
+  table.m-cards td[data-label=""]::before, table.m-cards td:not([data-label])::before { display: none; }
+  table.m-cards td:empty { display: none; }
+  /* Heading: the cell marked .m-title, else the first one. */
+  table.m-cards tr > td.m-title,
+  table.m-cards:not(.mt-2):not(.mt-3):not(.mt-4):not(.mt-5):not(.mt-6) tr:not(:has(> td.m-title)) > td:first-child,
+  table.m-cards.mt-2 tr:not(:has(> td.m-title)) > td:nth-child(2), table.m-cards.mt-3 tr:not(:has(> td.m-title)) > td:nth-child(3),
+  table.m-cards.mt-4 tr:not(:has(> td.m-title)) > td:nth-child(4), table.m-cards.mt-5 tr:not(:has(> td.m-title)) > td:nth-child(5),
+  table.m-cards.mt-6 tr:not(:has(> td.m-title)) > td:nth-child(6) {
+    grid-column: 1 / -1; order: -2; font-size: 15px; font-weight: 700; color: var(--text);
+    padding-bottom: 8px !important; border-bottom: 1px solid var(--border) !important;
+  }
+  table.m-cards tr > td.m-title::before,
+  table.m-cards:not(.mt-2):not(.mt-3):not(.mt-4):not(.mt-5):not(.mt-6) tr:not(:has(> td.m-title)) > td:first-child::before,
+  table.m-cards.mt-2 tr:not(:has(> td.m-title)) > td:nth-child(2)::before, table.m-cards.mt-3 tr:not(:has(> td.m-title)) > td:nth-child(3)::before,
+  table.m-cards.mt-4 tr:not(:has(> td.m-title)) > td:nth-child(4)::before, table.m-cards.mt-5 tr:not(:has(> td.m-title)) > td:nth-child(5)::before,
+  table.m-cards.mt-6 tr:not(:has(> td.m-title)) > td:nth-child(6)::before { display: none; }
+  table.m-cards td.m-key { order: -1; font-size: 17px; font-weight: 800; color: var(--brand); }
+  table.m-cards td.m-full { grid-column: 1 / -1; }
+  table.m-cards td.m-hide { display: none !important; }
+  table.m-cards td.m-actions, table.m-cards td:last-child:has(> .btn, > a.btn, > button), table.m-cards td.no-print:last-child {
+    grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 6px; justify-content: flex-end;
+    padding-top: 8px !important; border-top: 1px dashed var(--border) !important;
+  }
+  table.m-cards td.m-actions::before, table.m-cards td:last-child:has(> .btn, > a.btn, > button)::before, table.m-cards td.no-print:last-child::before { display: none; }
+  /* Sticky or right-pinned action columns are ordinary on a card. */
+  table.m-cards td.no-print:last-child > * { position: static !important; }
+  /* Number cells read left on a card, still with even-width digits. */
+  table.m-cards td.num, table.m-cards td.num-strong { font-variant-numeric: tabular-nums; }
+  /* A row that is one wide cell (no records, a group heading) stays one block. */
+  table.m-cards tr[data-mspan] { display: block; padding: 10px 12px; }
+  table.m-cards tr[data-mspan] > td { font-size: 13px !important; font-weight: 400 !important; border: 0 !important; padding: 6px 0 !important; text-align: center !important; color: var(--text3); }
+  table.m-cards tr[data-mspan] > td::before { display: none; }
+  /* The totals row is a dark summary card that stays on screen at the bottom while the list scrolls. */
+  table.m-cards tr.rpt-total-row, table.m-cards tfoot tr {
+    position: sticky !important; bottom: 8px; z-index: 5;
+    background: var(--text) !important; color: #fff; border-color: var(--text);
+    box-shadow: 0 6px 20px rgba(0,0,0,0.22);
+  }
+  table.m-cards tr.rpt-total-row td, table.m-cards tfoot td { color: #fff !important; background: transparent !important; }
+  table.m-cards tr.rpt-total-row td::before, table.m-cards tfoot td::before { color: rgba(255,255,255,0.6); }
+  table.m-cards tr.rpt-total-row > td:first-child, table.m-cards tfoot tr > td:first-child { border-bottom-color: rgba(255,255,255,0.2) !important; }
+  /* The box a card table sits in drops its own border, scrolling and height cap: the cards are the boxes now. */
+  .card:has(> table.m-cards), .card:has(> div > table.m-cards), .rpt-table-wrap:has(> table.m-cards),
+  div:has(> table.m-cards) {
+    background: transparent !important; border: 0 !important; box-shadow: none !important;
+    overflow: visible !important; max-height: none !important; padding: 0 !important; width: auto !important;
+  }
+}
+
+/* ---------- Phone toolbars: full-width search, filters folded behind one button (PhoneFilters in ListControls) ---------- */
+.phf, .phf-body { display: contents; }
+.phf-toggle { display: none; }
+@media (max-width: 860px) {
+  .app-main .lc-searchbox { flex: 1 1 220px !important; width: auto !important; min-width: 0; }
+  .app-main div:has(> .lc-searchbox) { flex: 1 1 100% !important; }
+  .app-main .lc-sort { flex: 1 1 auto; min-width: 0 !important; }
+  .phf { display: block; flex: 1 1 100%; width: 100%; }
+  .phf-toggle {
+    display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px;
+    border: 1px solid var(--border2); border-radius: 999px; background: var(--bg);
+    font: inherit; font-size: 13.5px; font-weight: 600; color: var(--text); cursor: pointer;
+  }
+  .phf.open .phf-toggle { background: var(--text); color: #fff; border-color: var(--text); }
+  .phf-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 11.5px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+  .phf-chev { font-size: 11px; opacity: .7; }
+  .phf-body { display: none; }
+  .phf.open .phf-body {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; padding: 12px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-md);
+  }
+  .phf.open .phf-body > * { flex: 1 1 140px; max-width: 100%; }
+  .phf.open .phf-body select, .phf.open .phf-body input:not([type=checkbox]):not([type=radio]) { width: 100% !important; }
+}
+
+/* A row of filter pills (status tabs) is one sideways-scrolling strip on a phone, not three wrapped rows. */
+@media (max-width: 860px) {
+  .m-chip-scroll { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px; margin-left: -10px; margin-right: -10px; padding-left: 10px; padding-right: 10px; }
+  .m-chip-scroll::-webkit-scrollbar { display: none; }
+  .app-main .m-chip-scroll > * { flex: 0 0 auto !important; white-space: nowrap; max-width: none; }
+}
+.reg-legend-phone { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; margin-bottom: 10px; }
+.reg-legend-phone summary { font-weight: 700; font-size: 13px; cursor: pointer; color: var(--text); }
+/* Segmented status tabs (All / Pending / Received…) scroll sideways on a phone instead of wrapping into a blob. */
+@media (max-width: 860px) {
+  .app-main .tabs { display: flex; flex-wrap: nowrap !important; max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .app-main .tabs::-webkit-scrollbar { display: none; }
+  .app-main .tabs > .tab { flex: 0 0 auto; white-space: nowrap; }
+}

@@ -7,7 +7,7 @@ import { LEAVE_STYLE, hhmm, formatMins, type LeaveType } from "@/lib/station";
 import { downloadRegisterXlsx } from "@/lib/xlsx";
 import Link from "next/link";
 import StatChip from "../StatChip";
-import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
+import { PhoneFilters, SearchBox, SortBy, type SortOption } from "@/components/ListControls";
 import { matchesQuery, cmpText } from "@/lib/listTools";
 
 // ISO timestamp → "HH:MM" (24h) wall-clock in Karachi, for the time inputs.
@@ -153,7 +153,7 @@ export default function StationReportClient({
       {/* One block of controls (each group wraps as a whole): the counts first, then search and sort, the
           range, the type, and at the right the way to the terminal, Print and Excel together. */}
       <div className="no-print" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
-        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+        <div className="m-chip-scroll" style={{ display: "flex", gap: 6, flexShrink: 0 }}>
           <StatChip label="Trips" value={rows.length} />
           <StatChip label="Personal" value={formatMins(totPersonal)} color={LEAVE_STYLE.personal.color} bg={LEAVE_STYLE.personal.bg} />
           <StatChip label="Official" value={formatMins(totOfficial)} color={LEAVE_STYLE.official.color} bg={LEAVE_STYLE.official.bg} />
@@ -163,6 +163,7 @@ export default function StationReportClient({
           <SearchBox value={empFilter} onChange={setEmpFilter} placeholder="🔍  Search name, ID, reason…" width={210} />
           <SortBy options={TRIP_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={165} />
         </div>
+        <PhoneFilters active={typeFilter !== "all" ? 1 : 0} label="Dates & type">
         <form method="GET" style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0, fontSize: 13, color: "var(--text2)" }}>
           {tab && <input type="hidden" name="tab" value={tab} />}
           <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.4, textTransform: "uppercase" }}>From</span>
@@ -178,6 +179,7 @@ export default function StationReportClient({
             <option value="official">Official only</option>
           </select>
         </div>
+        </PhoneFilters>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto", flexShrink: 0 }}>
           {terminalLink && <Link href="/station" className="btn">🏭 Terminal</Link>}
           <button onClick={() => window.print()} className="btn btn-print">🖨 Print</button>
@@ -188,7 +190,7 @@ export default function StationReportClient({
       {err && <div className="no-print" style={{ color: "#7C1F1F", fontSize: 13, marginBottom: 8 }}>{err}</div>}
 
       <div className="card" style={{ padding: 0, overflow: "auto" }}>
-        <table>
+        <table className="m-cards">
           <thead>
             <tr>
               <th>Employee</th>
@@ -244,14 +246,14 @@ export default function StationReportClient({
                       <td style={{ textAlign: "center", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
                         {r.inAt ? hhmm(r.inAt) : <span style={{ color: "#DC2626", fontWeight: 700, fontSize: 12 }}>still out</span>}
                       </td>
-                      <td className="num-strong">{r.minutes != null ? formatMins(r.minutes) : "—"}</td>
+                      <td className="num-strong m-key">{r.minutes != null ? formatMins(r.minutes) : "—"}</td>
                       <td style={{ textAlign: "center" }}>
                         <span style={{
                           fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999,
                           color: st?.color, background: st?.bg,
                         }}>{st?.label ?? r.type}</span>
                       </td>
-                      <td style={{ fontSize: 12.5, color: r.reason ? "var(--text)" : "var(--text3)", maxWidth: 280 }}>
+                      <td className="m-full" style={{ fontSize: 12.5, color: r.reason ? "var(--text)" : "var(--text3)", maxWidth: 280 }}>
                         {r.reason || "—"}
                       </td>
                       {showActions && (

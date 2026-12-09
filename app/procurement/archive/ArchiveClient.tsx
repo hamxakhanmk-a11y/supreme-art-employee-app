@@ -68,7 +68,7 @@ export default function ArchiveClient({ items, kinds, canRestore, canPurge, kind
       </p>
 
       <div className="card fit-card">
-        <table>
+        <table className="m-cards mt-4">
           <thead>
             <tr>
               <th>Type</th><th>Number</th><th>Date</th><th>Details</th><th>Deleted on</th><th>Deleted by</th>

@@ -546,7 +546,7 @@ export default function PoClient({ rows, openDemands, suppliers }: { rows: Po[];
       {cf.chips}
       {cf.modal}
       <div className="card fit-card fit-wide">
-        <table>
+        <table className="m-cards mt-6">
           {/* PO #, Demand #, GRRs, Date, Delivery, Description, Supplier, Items, Tax status, Status, GRR, Actions */}
           <colgroup>{[6, 6, 4.5, 7.5, 7.5, 16, 13, 4.5, 8, 9, 7, 11].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           <thead>

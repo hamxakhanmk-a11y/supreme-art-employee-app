@@ -8,7 +8,7 @@ import QcBadge, { qcText } from "@/components/procurement/QcBadge";
 import { useColumnFilters } from "@/components/ColumnFilter";
 import { downloadWorkbookXlsx } from "@/lib/xlsx";
 import { StatChip } from "@/components/ReportExportControls";
-import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
+import { PhoneFilters, SearchBox, SortBy, type SortOption } from "@/components/ListControls";
 import { cmpText } from "@/lib/listTools";
 
 import PrintLandscape from "@/components/PrintLandscape";
@@ -179,6 +179,9 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
           <SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search item, supplier, PO / GRR…" />
           <SortBy options={SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />
+        </div>
+        <PhoneFilters active={supplierFilter ? 1 : 0} label="Supplier & dates">
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
           <select value={supplierFilter} onChange={e => setSupplierFilter(e.target.value)}
             style={{ borderRadius: 8, border: "1px solid var(--border)", maxWidth: 220, width: "auto" }}>
             <option value="">All suppliers ({suppliers.length})</option>
@@ -189,12 +192,13 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
           <label className="head-filter">From <input type="date" value={from} max={to} onChange={e => e.target.value && setRange({ from: e.target.value })} style={{ width: 138 }} /></label>
           <label className="head-filter">To <input type="date" value={to} min={from} onChange={e => e.target.value && setRange({ to: e.target.value })} style={{ width: 138 }} /></label>
         </div>
+        </PhoneFilters>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto", flexShrink: 0 }}>
           <button onClick={() => window.print()} className="btn btn-print">🖨 Print</button>
           <button onClick={exportXlsx} className="btn" disabled={shown.length === 0 || exporting}>{exporting ? "Exporting…" : "⬇ Excel"}</button>
         </div>
       </div>
-      <div className="no-print" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+      <div className="no-print m-chip-scroll" style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
           {FILTERS.map(f => (
             <button key={f.key} onClick={() => setFilter(f.key)} style={{
               padding: "3px 10px", fontSize: 12, fontWeight: 600, borderRadius: 999, cursor: "pointer",
@@ -209,7 +213,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
       {cf.chips}
       {cf.modal}
       <div className="card master-table" style={{ WebkitOverflowScrolling: "touch" }}>
-        <table>
+        <table className="m-cards">
           <thead>
             <tr>
               <th>Description {cf.head("description")}</th><th>Supplier {cf.head("supplier")}</th>
@@ -229,7 +233,7 @@ export default function ProcurementReportClient({ rows, from, to }: { rows: Mast
               return (
                 <tr key={i}>
                   <td style={{ fontWeight: 600 }}>{r.description || "—"}</td>
-                  <td>{r.supplier || "—"}</td>
+                  <td className="m-full">{r.supplier || "—"}</td>
                   <td>
                     {r.demandNo
                       ? (r.demandId != null

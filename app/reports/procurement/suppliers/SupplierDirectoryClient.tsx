@@ -7,7 +7,7 @@ import { inReportRange, reportLetterhead } from "@/lib/report-export";
 import { downloadWorkbookXlsx } from "@/lib/xlsx";
 import { fmtMoney, fmtDate } from "@/lib/procurement";
 import { StatChip } from "@/components/ReportExportControls";
-import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
+import { PhoneFilters, SearchBox, SortBy, type SortOption } from "@/components/ListControls";
 import { cmpText } from "@/lib/listTools";
 import { productKey } from "@/lib/rateChanges";
 import { useColumnFilters } from "@/components/ColumnFilter";
@@ -521,11 +521,13 @@ export default function SupplierDirectoryClient({
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
           <SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search product or supplier…" />
           <SortBy options={activeView === "orders" || showReceived ? ORDER_SORT_OPTIONS : PRODUCT_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />
+        </div>
+        <PhoneFilters active={supplierFilter ? 1 : 0} label="Supplier">
           <select value={supplierFilter} onChange={e => setSupplierFilter(e.target.value)} style={{ maxWidth: 220, width: "auto" }}>
             <option value="">All suppliers</option>
             {suppliers.map(s => <option key={s} value={s}>{s}</option>)}
           </select>
-        </div>
+        </PhoneFilters>
         {views.orders && views.byProduct && (
           <div className="tabs" style={{ flexShrink: 0 }}>
             <button className={`tab ${view === "orders" ? "active" : ""}`} onClick={() => { setView("orders"); setSort("date"); }}>Every order</button>
@@ -547,10 +549,12 @@ export default function SupplierDirectoryClient({
               background: receivedOnly ? "#15803D" : "var(--bg)", color: receivedOnly ? "#fff" : "var(--text)",
             }}>{receivedOnly ? "✓ " : ""}Received only</button>
         )}
+        <PhoneFilters active={(fromDate ? 1 : 0) + (toDate ? 1 : 0)} label="Dates">
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
           <label className="head-filter">From <input type="date" value={fromDate} max={toDate || undefined} onChange={e => setFromDate(e.target.value)} style={{ width: 138 }} /></label>
           <label className="head-filter">To <input type="date" value={toDate} min={fromDate || undefined} onChange={e => setToDate(e.target.value)} style={{ width: 138 }} /></label>
         </div>
+        </PhoneFilters>
         <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto", flexShrink: 0 }}>
           {(exportError || (fromDate && toDate && fromDate > toDate)) && <span role="alert">{exportError || "From date must be on or before To date."}</span>}
           <button className="btn" disabled={exporting || !!(fromDate && toDate && fromDate > toDate)} onClick={exportXlsx}>{exporting ? "Exporting…" : "⬇ Excel"}</button>
@@ -562,7 +566,7 @@ export default function SupplierDirectoryClient({
       {cfView.modal}
       <div className="rpt-table-wrap rpt-table-wrap--fit">
         {showReceived ? (
-          <table className="rpt-table">
+          <table className="rpt-table m-cards">
             <thead>
               <tr>
                 <th>GRR Date {cfReceived.head("date")}</th>
@@ -582,13 +586,13 @@ export default function SupplierDirectoryClient({
               {filteredReceived.map(r => (
                 <tr key={r.lineId} onClick={() => router.push(r.href)} className="rpt-row-clickable" title={`${r.calc} — tap to open the GRR`}>
                   <td>{fmtDate(r.date)}</td>
-                  <td className="wrap">{r.product}</td>
+                  <td className="wrap m-title">{r.product}</td>
                   <td className="wrap">{r.supplier}</td>
                   <td style={{ fontSize: 12 }}>{r.grr}<div style={{ color: "var(--text2)" }}>{r.po}{r.poDate ? ` · ${fmtDate(r.poDate)}` : ""}</div></td>
                   <td className="num">{r.qty.toLocaleString()}</td>
                   <td className="num">{fmtMoney(r.rate, false)}</td>
                   <td>{r.taxPct}%</td>
-                  <td className="num" style={{ fontWeight: 700 }}>{fmtMoney(r.net, false)}</td>
+                  <td className="num m-key" style={{ fontWeight: 700 }}>{fmtMoney(r.net, false)}</td>
                 </tr>
               ))}
             </tbody>
@@ -603,7 +607,7 @@ export default function SupplierDirectoryClient({
           </table>
         ) : activeView === "orders" ? (
           // Ten columns: kept to the screen width (sd-orders in globals.css) - the text columns wrap.
-          <table className="rpt-table sd-orders">
+          <table className="rpt-table sd-orders m-cards">
             <thead>
               <tr>
                 <th>Date {cfOrders.head("date")}</th>
@@ -630,7 +634,7 @@ export default function SupplierDirectoryClient({
                   title="Tap to open this Purchase Order"
                 >
                   <td>{r.date ? fmtDate(r.date) : "—"}</td>
-                  <td className="wrap">
+                  <td className="wrap m-title">
                     {r.product}
                     {r.received !== "none" && (
                       <div style={{ fontSize: 11, fontWeight: 600, color: r.received === "full" ? "#15803D" : "#B45309" }}>
@@ -645,7 +649,7 @@ export default function SupplierDirectoryClient({
                   <td className="num">{moneyOrDash(r.gross)}</td>
                   {/* The Tax % column beside it already says the rate. */}
                   <td className="num">{r.gross == null ? "—" : fmtMoney(r.taxValue, false) || "—"}</td>
-                  <td className="num" style={{ fontWeight: 700 }}>{moneyOrDash(r.net)}</td>
+                  <td className="num m-key" style={{ fontWeight: 700 }}>{moneyOrDash(r.net)}</td>
                   <td className="num">{r.discount ? fmtMoney(r.discount, false) : "—"}</td>
                 </tr>
               ))}
@@ -669,7 +673,7 @@ export default function SupplierDirectoryClient({
             )}
           </table>
         ) : (
-          <table className="rpt-table">
+          <table className="rpt-table m-cards">
             <thead>
               <tr>
                 <th className="wrap">Product / Description {cfProduct.head("product")}</th>

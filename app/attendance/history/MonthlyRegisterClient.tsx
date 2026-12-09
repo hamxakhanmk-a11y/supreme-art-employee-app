@@ -36,7 +36,11 @@ const CODE = {
   leave:      { code: "L",  marker: "",  color: "#D97706", bg: "#fdebd0" },
   "half-day": { code: "P",  marker: "½", color: "#15803D", bg: "#dcf5dc" },
   holiday:    { code: "H",  marker: "",  color: "#0E7490", bg: "#cffafe" },
+  // Days off marked through /api/attendance/bulk-off with status "week-off" (counted as week-offs on salary slips).
+  "week-off": { code: "W",  marker: "",  color: "#475569", bg: "#e2e8f0" },
 } as const;
+// A status this register has no code for still shows (as its first letter) instead of breaking the whole page.
+const codeFor = (c: string) => CODE[c as Code] ?? { code: c.slice(0, 1).toUpperCase(), marker: "", color: "#475569", bg: "#f1f5f9" };
 
 type Code = keyof typeof CODE;
 
@@ -151,7 +155,7 @@ export default function MonthlyRegisterClient({
         const late = lateFor(e, i + 1);
         const lv = leavesFor(e, i + 1);
         if (!c) return "";
-        const v = CODE[c as Code];
+        const v = codeFor(c);
         let code = v.marker ? `${v.code}${v.marker}` : v.code;
         if (late > 0) code += ` (Late ${formatLate(late)})`;
         if (lv.official > 0) code += ` (OL ${formatHoursHM(lv.official)})`;
@@ -317,7 +321,7 @@ export default function MonthlyRegisterClient({
                     const late = lateFor(emp, day);
                     const lv = leavesFor(emp, day);
                     if (!c) return <td key={day} className={`day-c ${isSunday(day) ? "day-sun-c" : ""}`} />;
-                    const v = CODE[c as Code];
+                    const v = codeFor(c);
                     let title = c.replace("-", " ");
                     if (late > 0) title += ` — late ${formatLate(late)}`;
                     if (lv.official > 0) title += ` — official leave ${formatHoursHM(lv.official)}`;
@@ -526,15 +530,22 @@ export function RangeToolbar({
   );
 }
 
-// The code legend in the sidebar, one code to a line.
+// The code legend in the sidebar, one code to a line. On a phone the sidebar is a strip of tabs with no room for
+// it, so there it is a fold-out "Codes" box in the page instead.
 export function SideLegendBox({ children }: { children: React.ReactNode }) {
   return (
+    <>
+    <details className="m-only no-print reg-legend-phone">
+      <summary>What the codes mean</summary>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 12, color: "var(--text2)", paddingTop: 8 }}>{children}</div>
+    </details>
     <SidebarSlot>
       <div style={{ borderTop: "1px dashed var(--border)", margin: "14px 14px 0", paddingTop: 12, display: "flex", flexDirection: "column", gap: 8, fontSize: 11, color: "var(--text2)" }}>
         <strong style={{ color: "var(--text)", fontSize: 11.5, letterSpacing: 0.6 }}>CODES</strong>
         {children}
       </div>
     </SidebarSlot>
+    </>
   );
 }
 
