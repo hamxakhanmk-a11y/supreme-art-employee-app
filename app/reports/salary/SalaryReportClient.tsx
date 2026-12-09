@@ -4,7 +4,7 @@ import { usePageState } from "@/lib/usePageState";
 import Link from "next/link";
 import { MONTHS } from "@/lib/salary";
 import PrintLandscape, { printLandscape } from "@/components/PrintLandscape";
-import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
+import { PhoneFilters, SearchBox, SortBy, type SortOption } from "@/components/ListControls";
 import { cmpText, matchesQuery } from "@/lib/listTools";
 
 type Slip = {
@@ -114,6 +114,7 @@ export default function SalaryReportClient({ records, employees }: { records: Sl
           <SearchBox width={250} value={q} onChange={setQ} placeholder="🔍  Search employee, ID, department…" />
           <SortBy options={SAL_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />
         </div>
+        <PhoneFilters active={(month ? 1 : 0) + (year ? 1 : 0)}>
         <div className="no-print" style={{ display: "flex", gap: 8, flexShrink: 0 }}>
           <select value={month} onChange={e => setMonth(e.target.value)} style={{ width: 140 }} title="Month">
             <option value="">All months</option>
@@ -124,6 +125,7 @@ export default function SalaryReportClient({ records, employees }: { records: Sl
             {years.map(y => <option key={y}>{y}</option>)}
           </select>
         </div>
+        </PhoneFilters>
         <div className="no-print" style={{ display: "flex", gap: 8, marginLeft: "auto", flexShrink: 0 }}>
           <button className="btn btn-print" onClick={printLandscape} disabled={filtered.length === 0}>🖨 Print</button>
           <button className="btn" onClick={exportCSV} disabled={filtered.length === 0}>⬇ Excel (CSV)</button>
@@ -133,7 +135,7 @@ export default function SalaryReportClient({ records, employees }: { records: Sl
 
       <div className="card" style={{ padding: 0, overflow: "hidden" }}>
         <div style={{ overflowX: "auto", WebkitOverflowScrolling: "touch" }}>
-          <table style={{ minWidth: 1000 }}>
+          <table className="m-cards" style={{ minWidth: 1000 }}>
             <thead>
               <tr>
                 <th>Period</th>
@@ -154,14 +156,14 @@ export default function SalaryReportClient({ records, employees }: { records: Sl
               ) : filtered.map(r => (
                 <tr key={r.id}>
                   <td>{r.month} {r.year}</td>
-                  <td><div style={{ fontWeight: 600 }}>{r.employeeName}</div><div style={{ fontSize: 11, color: "var(--text2)" }}>{r.employeeCode}</div></td>
+                  <td className="m-title"><div style={{ fontWeight: 600 }}>{r.employeeName}</div><div style={{ fontSize: 11, color: "var(--text2)" }}>{r.employeeCode}</div></td>
                   <td>{r.designation || "—"}</td>
                   <td>{r.department || "—"}</td>
                   <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fmt(r.basicSalary)}</td>
                   <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fmt(r.grossEarnings)}</td>
                   <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{fmt(r.totalDeductions)}</td>
-                  <td style={{ textAlign: "right", fontWeight: 700, color: "var(--brand)", fontVariantNumeric: "tabular-nums" }}>{fmt(r.netPay)}</td>
-                  <td style={{ fontSize: 12 }}>{fmtDate(r.createdAt)}</td>
+                  <td className="m-key" style={{ textAlign: "right", fontWeight: 700, color: "var(--brand)", fontVariantNumeric: "tabular-nums" }}>{fmt(r.netPay)}</td>
+                  <td className="m-hide" style={{ fontSize: 12 }}>{fmtDate(r.createdAt)}</td>
                   <td><Link href={`/salary/${r.id}`} className="btn btn-sm">View</Link></td>
                 </tr>
               ))}

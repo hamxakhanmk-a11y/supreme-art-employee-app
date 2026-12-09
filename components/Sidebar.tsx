@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { readNavMemory, type NavMemory } from "@/lib/usePageState";
 import { useMe } from "@/components/MeProvider";
-import { getSubNav, pathToModule } from "@/components/nav-config";
+import { getSubNav, pathToModule, visibleSubNav } from "@/components/nav-config";
 import { useFlowIndicator } from "@/components/useFlowIndicator";
 import { scrollActiveIntoView } from "@/components/TopNav";
 
@@ -30,26 +30,7 @@ export default function Sidebar() {
   if (HIDE_ON.some(p => pathname === p || pathname.startsWith(p + "/"))) return null;
 
   const activeModule = pathToModule(pathname);
-  const canModule = (key: string) => !!me && (me.role === "superadmin" || me.modules.includes(key));
-
-  let links = getSubNav(pathname, activeModule);
-  // Same role-based filtering as the top bar
-  if (activeModule === "profile" && me && !canModule("employees")) {
-    links = links.filter(l => l.href !== "/employees");
-  }
-  if (activeModule === "procurement" && me) {
-    const stageOf: Record<string, string> = {
-      "/procurement/demand": "demand", "/procurement/po": "po",
-      "/procurement/grn": "grn",
-    };
-    links = links.filter(l => !stageOf[l.href] || canModule(stageOf[l.href]));
-  }
-  // Items that declare a `needs` module are hidden unless the role has it
-  // (e.g. the Procurement → Report link needs reports.procurement).
-  if (me) links = links.filter(l => !l.needs || (Array.isArray(l.needs) ? l.needs.some(canModule) : canModule(l.needs)));
-  // Some items (e.g. the Supplier Directory) are hidden from every role but
-  // the owner, regardless of granted module permissions.
-  links = links.filter(l => !l.superadminOnly || me?.role === "superadmin");
+  const links = visibleSubNav(getSubNav(pathname, activeModule), activeModule, me);
 
   if (links.length === 0) return null;
 

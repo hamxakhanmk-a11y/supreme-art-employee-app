@@ -176,3 +176,32 @@ export function pathToModule(path: string): string {
   if (path.startsWith("/leave")) return "forms";
   return "profile";
 }
+
+// The sub-nav items a person may see in a module: the same role filtering the sidebar and the phone menu both use.
+export function visibleSubNav(
+  links: SubNavItem[], module: string,
+  me: { role: string; modules: string[] } | null,
+): SubNavItem[] {
+  const canModule = (key: string) => !!me && (me.role === "superadmin" || me.modules.includes(key));
+  let out = links;
+  if (module === "profile" && me && !canModule("employees")) out = out.filter(l => l.href !== "/employees");
+  if (module === "procurement" && me) {
+    const stageOf: Record<string, string> = { "/procurement/demand": "demand", "/procurement/po": "po", "/procurement/grn": "grn" };
+    out = out.filter(l => !stageOf[l.href] || canModule(stageOf[l.href]));
+  }
+  // Items that declare a `needs` module are hidden unless the role has it (e.g. Procurement → Report needs reports.procurement).
+  if (me) out = out.filter(l => !l.needs || (Array.isArray(l.needs) ? l.needs.some(canModule) : canModule(l.needs)));
+  // Some items (e.g. the Supplier Directory) are hidden from every role but the owner.
+  return out.filter(l => !l.superadminOnly || me?.role === "superadmin");
+}
+
+// The top-bar modules a person may open.
+export function visibleModules(me: { role: string; modules: string[] } | null): ModuleDef[] {
+  const canModule = (key: string) => !!me && (me.role === "superadmin" || me.modules.includes(key));
+  return MODULES_BASE.filter(m => {
+    if (m.superadminOnly) return me?.role === "superadmin";
+    if (m.anyModule) return m.anyModule.some(canModule);
+    if (m.module) return canModule(m.module);
+    return true; // Profile — always available
+  });
+}

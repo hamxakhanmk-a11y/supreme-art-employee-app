@@ -5,7 +5,7 @@ import Link from "next/link";
 import { downloadCSV } from "@/lib/csv";
 import PrintHeader from "@/components/PrintHeader";
 import PrintLandscape, { printLandscape } from "@/components/PrintLandscape";
-import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
+import { PhoneFilters, SearchBox, SortBy, type SortOption } from "@/components/ListControls";
 import { cmpText } from "@/lib/listTools";
 
 type Emp = { id: number; employeeId: string; firstName: string; lastName: string };
@@ -139,7 +139,7 @@ export default function LeaveHistoryClient({
       />
       {/* One row: the counts first, then the controls (each group wraps as a whole); Print and Excel stay together at the right. */}
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
-        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+        <div className="m-chip-scroll" style={{ display: "flex", gap: 6, flexShrink: 0 }}>
           <Stat label="Total" value={totals.total} color="#1a1a1a" bg="#fafaf6" />
           <Stat label="Days" value={totals.days} color="var(--primary)" bg="var(--primary-soft)" />
           <Stat label="Approved" value={totals.approved} color="var(--success)" bg="var(--success-bg)" />
@@ -150,6 +150,7 @@ export default function LeaveHistoryClient({
           <SearchBox value={query} onChange={setQuery} placeholder="🔍  Search employee, type, status, reason…" width={210} />
           <SortBy options={LEAVE_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={165} />
         </div>
+        <PhoneFilters active={(from !== yearAgo ? 1 : 0) + (to !== today ? 1 : 0) + (status ? 1 : 0)} label="Dates & status">
         <div className="no-print" style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
           <span style={LBL}>From</span>
           <input type="date" value={from} onChange={e => setFrom(e.target.value)} style={{ width: 138 }} />
@@ -164,6 +165,7 @@ export default function LeaveHistoryClient({
             <option value="rejected">Rejected</option>
           </select>
         </div>
+        </PhoneFilters>
         <div className="no-print" style={{ display: "flex", gap: 8, marginLeft: "auto", flexShrink: 0 }}>
           <button onClick={printLandscape} className="btn btn-print">🖨 Print</button>
           <button onClick={exportCSV} className="btn btn-primary" disabled={!filtered.length}>⬇ Excel</button>
@@ -174,7 +176,7 @@ export default function LeaveHistoryClient({
         {loading ? <div className="empty">Loading…</div>
           : filtered.length === 0 ? <div className="empty">No leave records match.</div>
           : (
-          <table>
+          <table className="m-cards">
             <thead>
               <tr>
                 <th>From</th>
@@ -197,7 +199,7 @@ export default function LeaveHistoryClient({
                     <td>{new Date(r.startDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}</td>
                     <td>{new Date(r.endDate).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}</td>
                     <td className="num-strong">{r.days}</td>
-                    <td>
+                    <td className="m-title">
                       <div style={{ fontWeight: 600, fontSize: 13 }}>{e ? `${e.firstName} ${e.lastName}` : `#${r.employeeId}`}</div>
                       <div style={{ fontSize: 11, color: "#888" }}>{e?.employeeId}</div>
                     </td>
@@ -205,7 +207,7 @@ export default function LeaveHistoryClient({
                       {t && <span className="badge" style={{ background: `${t.color || "#888"}22`, color: t.color || "#555" }}>{t.name}</span>}
                     </td>
                     <td>{s && <span className="badge" style={{ background: s.bg, color: s.color }}>{s.label}</span>}</td>
-                    <td style={{ color: "#666", maxWidth: 250 }}>{r.reason || "—"}</td>
+                    <td className="m-full" style={{ color: "#666", maxWidth: 250 }}>{r.reason || "—"}</td>
                     <td className="no-print" style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                       <Link href={`/leave/${r.id}`} className="btn btn-sm">View / Print</Link>
                     </td>

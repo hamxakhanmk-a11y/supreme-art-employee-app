@@ -6,7 +6,7 @@ import { usePageState } from "@/lib/usePageState";
 import { downloadWorkbookXlsx } from "@/lib/xlsx";
 import { fmtMoney, fmtDate } from "@/lib/procurement";
 import { PR_CATEGORIES } from "@/lib/purchase";
-import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
+import { PhoneFilters, SearchBox, SortBy, type SortOption } from "@/components/ListControls";
 import { cmpText } from "@/lib/listTools";
 
 export interface ExpenseRow {
@@ -178,6 +178,7 @@ export default function ExpenseReportClient({ rows }: { rows: ExpenseRow[] }) {
           <SearchBox width={260} value={q} onChange={setQ} placeholder="🔍  Search description, category, department…" />
           {view === "lines" && <SortBy options={EXP_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />}
         </div>
+        <PhoneFilters active={(category ? 1 : 0) + (receivedOnly ? 1 : 0) + (showRejected ? 1 : 0) + (fromDate ? 1 : 0) + (toDate ? 1 : 0)}>
         <select value={category} onChange={e => setCategory(e.target.value)} style={{ maxWidth: 200 }}>
           <option value="">All categories</option>
           {categories.map(c => <option key={c} value={c}>{c}</option>)}
@@ -199,6 +200,7 @@ export default function ExpenseReportClient({ rows }: { rows: ExpenseRow[] }) {
         <input type="date" value={fromDate} max={toDate || undefined} onChange={e => setFromDate(e.target.value)} title={receivedOnly ? "Received from" : "From date"} style={{ width: 145 }} />
         <span style={{ color: "var(--text3)" }}>–</span>
         <input type="date" value={toDate} min={fromDate || undefined} onChange={e => setToDate(e.target.value)} title="To date" style={{ width: 145 }} />
+        </PhoneFilters>
         {view === "lines" && valuedCount < filtered.length && (
           <span style={{ fontSize: 12, color: "var(--text2)" }}>{filtered.length - valuedCount} not yet valued</span>
         )}
@@ -210,7 +212,7 @@ export default function ExpenseReportClient({ rows }: { rows: ExpenseRow[] }) {
 
       <div className="rpt-table-wrap">
         {view === "lines" ? (
-          <table className="rpt-table">
+          <table className="rpt-table m-cards">
             <thead>
               <tr>
                 <th style={{ width: 100 }}>{receivedOnly ? "Received" : "Date"}</th>
@@ -233,9 +235,9 @@ export default function ExpenseReportClient({ rows }: { rows: ExpenseRow[] }) {
                 >
                   <td>{r.date ? fmtDate(r.date) : "—"}</td>
                   <td>{r.category || "—"}</td>
-                  <td>{r.description || "—"}</td>
+                  <td className="m-title">{r.description || "—"}</td>
                   <td>{qtyLabel(r.quantity, r.uom)}</td>
-                  <td className="num" style={{ fontWeight: 600 }}>{moneyOrDash(r.value)}</td>
+                  <td className="num m-key" style={{ fontWeight: 600 }}>{moneyOrDash(r.value)}</td>
                 </tr>
               ))}
             </tbody>
@@ -249,7 +251,7 @@ export default function ExpenseReportClient({ rows }: { rows: ExpenseRow[] }) {
             )}
           </table>
         ) : (
-          <table className="rpt-table">
+          <table className="rpt-table m-cards">
             <thead>
               <tr><th>Category</th><th className="num" style={{ width: 110 }}>Line Items</th><th className="num" style={{ width: 150 }}>Total Value</th></tr>
             </thead>

@@ -4,8 +4,9 @@ import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useMe } from "@/components/MeProvider";
-import { MODULES_BASE, MODULE_HOME, pathToModule } from "@/components/nav-config";
+import { MODULE_HOME, pathToModule, visibleModules } from "@/components/nav-config";
 import { useFlowIndicator } from "@/components/useFlowIndicator";
+import MobileNav from "@/components/MobileNav";
 import { readNavMemory, clearPageState, type NavMemory } from "@/lib/usePageState";
 
 const HIDE_ON = ["/login"];
@@ -40,14 +41,7 @@ export default function TopNav() {
 
   if (hidden) return null;
   const activeModule = pathToModule(pathname);
-  const canModule = (key: string) => !!me && (me.role === "superadmin" || me.modules.includes(key));
-
-  const modules = MODULES_BASE.filter(m => {
-    if (m.superadminOnly) return me?.role === "superadmin";
-    if (m.anyModule) return m.anyModule.some(canModule);
-    if (m.module) return canModule(m.module);
-    return true; // Profile — always available
-  });
+  const modules = visibleModules(me);
 
   async function signOut() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -78,6 +72,7 @@ export default function TopNav() {
           gap: 16,
         }}
       >
+        <MobileNav modules={modules} me={me} />
         <Link href="/" className="topnav-brand" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", color: "var(--text)" }}>
           <Image src="/logo.png" alt="Supreme Art" width={28} height={28} priority style={{ width: 28, height: 28, objectFit: "contain" }} />
           <span className="topnav-brand-text" style={{ fontSize: 16, fontWeight: 600, letterSpacing: "-0.02em" }}>

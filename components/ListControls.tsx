@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 
 // The "Sort: …" dropdown and the search box the attendance and leave screens share, so every list looks and
 // behaves like the Attendance Register's: pick how the rows are ordered, type to narrow them.
@@ -36,7 +37,7 @@ export function SearchBox({ value, onChange, placeholder = "🔍  Search…", bl
   value: string; onChange: (v: string) => void; placeholder?: string; block?: boolean; width?: number;
 }) {
   return (
-    <span className="no-print" style={{ position: "relative", display: "inline-block", flex: block ? 1 : undefined, width: block ? undefined : width }}>
+    <span className="no-print lc-searchbox" style={{ position: "relative", display: "inline-block", flex: block ? 1 : undefined, width: block ? undefined : width }}>
       <input type="text" value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} className="lc-search"
         style={{ width: "100%", padding: block ? "11px 34px 11px 16px" : "8px 30px 8px 12px", fontSize: 13, fontWeight: 600, ...ACCENT }} />
       {value && (
@@ -46,5 +47,24 @@ export function SearchBox({ value, onChange, placeholder = "🔍  Search…", bl
         }}>✕</button>
       )}
     </span>
+  );
+}
+
+/**
+ * Filters that fold away on a phone. On a computer the children sit in the toolbar exactly as before (the wrapper
+ * takes no room of its own); on a phone they hide behind one "Filters" button - showing how many are set - which
+ * opens them as a panel, so the list starts near the top of the screen, as phone apps do it.
+ * `active` = how many of the filters are set to something other than their default.
+ */
+export function PhoneFilters({ children, active = 0, label = "Filters" }: { children: React.ReactNode; active?: number; label?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`phf ${open ? "open" : ""}`}>
+      <button type="button" className="phf-toggle no-print" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <span aria-hidden="true">⚲</span> {label}{active > 0 && <span className="phf-count">{active}</span>}
+        <span className="phf-chev" aria-hidden="true">{open ? "▴" : "▾"}</span>
+      </button>
+      <div className="phf-body">{children}</div>
+    </div>
   );
 }

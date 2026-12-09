@@ -435,7 +435,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
       {cf.chips}
       {cf.modal}
       <div className="card fit-card fit-wide">
-        <table>
+        <table className="m-cards mt-3">
           {/* Gate pass, GRR #, Description, Supplier, Inv No, DC No, PO #, Date, Items, QC, Category, Grammage, Actions */}
           <colgroup>{[6, 5.5, 14, 11, 9.5, 5.5, 6, 7.5, 4, 8, 6.5, 6.5, 10].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           <thead><tr><th>Gate Pass No {cf.head("gatePass")}</th><th>GRR # {cf.head("grnNo")}</th><th>Description {cf.head("desc")}</th><th>Supplier {cf.head("supplier")}</th><th>Inv No {cf.head("invNo")}</th><th>DC No {cf.head("dcNo")}</th><th>PO # {cf.head("poNo")}</th><th>Date {cf.head("date")}</th><th className="num">Items</th><th style={{ textAlign: "center" }}>QC {cf.head("qc")}</th><th>Category {cf.head("category")}</th><th>Grammage {cf.head("grammage")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr></thead>

@@ -218,7 +218,7 @@ export default function DemandClient({ rows }: { rows: Demand[] }) {
       {cf.chips}
       {cf.modal}
       <div className="card fit-card fit-wide">
-        <table>
+        <table className="m-cards mt-6">
           {/* Demand #, Date, Required by, Demand by, Department, Description, Supplier, Items, Status, PO, Actions */}
           <colgroup>{[6, 7, 7, 9.5, 9.5, 17, 12, 4, 9, 8, 11].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
           <thead>

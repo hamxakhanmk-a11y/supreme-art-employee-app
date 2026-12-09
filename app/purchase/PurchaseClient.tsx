@@ -507,7 +507,7 @@ export default function PurchaseClient({ initialRows }: { initialRows: RawPr[] }
 
       {/* Register table */}
       <div className="card" style={{ padding: 0, overflow: "auto" }}>
-        <table className="pr-table">
+        <table className="pr-table m-cards mt-5">
           <thead>
             <tr>
               <th>Date</th><th>PR#</th><th>Department</th><th>Requested by</th>
@@ -560,7 +560,7 @@ export default function PurchaseClient({ initialRows }: { initialRows: RawPr[] }
                       </ul>
                     )}
                   </td>
-                  <td className="num-strong">{r.value === null ? "" : r.value.toLocaleString()}</td>
+                  <td className="num-strong m-key">{r.value === null ? "" : r.value.toLocaleString()}</td>
                   <td style={{ whiteSpace: "nowrap" }}>{fmtDate(r.requiredDate)}</td>
                   <td style={{ fontSize: 11.5, fontWeight: 700, color: approvalStyle(r.hodApproval, "Approved", "Not Approved") }}>
                     {r.hodApproval || "Pending"}

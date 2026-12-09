@@ -53,7 +53,7 @@ export default function PerEmployeeTotals({ summary }: { summary: EmpTotals[] })
         </div>
       </div>
       <div className="card" style={{ padding: 0, overflow: "auto" }}>
-        <table>
+        <table className="m-cards">
           <thead>
             <tr>
               <th>Employee</th><th>Department</th><th style={{ textAlign: "center" }}>PIN</th>
@@ -80,7 +80,7 @@ export default function PerEmployeeTotals({ summary }: { summary: EmpTotals[] })
                   <td className="num">{r.agg.trips || ""}</td>
                   <td className="num" style={{ color: r.agg.personal ? LEAVE_STYLE.personal.color : "var(--text3)", fontWeight: r.agg.personal ? 700 : 400 }}>{r.agg.personal ? formatMins(r.agg.personal) : "—"}</td>
                   <td className="num" style={{ color: r.agg.official ? LEAVE_STYLE.official.color : "var(--text3)" }}>{r.agg.official ? formatMins(r.agg.official) : "—"}</td>
-                  <td className="num-strong">{total ? formatMins(total) : "—"}</td>
+                  <td className="num-strong m-key">{total ? formatMins(total) : "—"}</td>
                 </tr>
               );
             })}

@@ -120,7 +120,7 @@ export default function LeaveRequestsClient({ initial, employees, leaveTypes, ac
         {filtered.length === 0 ? (
           <div className="empty">{query ? `No matches for "${query}"` : "No leave requests yet."}</div>
         ) : (
-          <table>
+          <table className="m-cards">
             <thead>
               <tr>
                 <th>Employee</th>
