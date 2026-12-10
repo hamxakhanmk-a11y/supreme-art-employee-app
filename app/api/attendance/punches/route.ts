@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { devicePunches } from "@/lib/schema";
+import { eq } from "drizzle-orm";
+import { attendanceDevices, devicePunches } from "@/lib/schema";
 import {
   ensureDeviceTables, rejectUnlessBridge, readJsonObject, asObject, errorResponse,
   parseTimestamp, shortString, smallInt, VERIFY_METHODS,
@@ -54,6 +55,13 @@ export async function POST(req: NextRequest) {
     const inserted = await db.insert(devicePunches).values(rows)
       .onConflictDoNothing()
       .returning({ id: devicePunches.id });
+    // Punches just read from the device mean the bridge is alive and can
+    // reach it. The ESP32 bridge sends punches within ~30 s but its full
+    // heartbeat only hourly, so this keeps the Device Log page current.
+    const now = new Date();
+    await db.update(attendanceDevices)
+      .set({ lastSeenAt: now, deviceReadAt: now, deviceError: null, deviceErrorSince: null })
+      .where(eq(attendanceDevices.serial, deviceSerial));
     return NextResponse.json({ accepted: inserted.length, duplicates: rows.length - inserted.length });
   } catch (e) {
     return errorResponse(e);

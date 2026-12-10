@@ -12,6 +12,7 @@ type Device = {
   counts: Record<string, number> | null; invalidPunchCount: number | null;
   lastSyncedAt: string | null; pollIntervalSeconds: number | null; lastSeenAt: string;
   deviceReadAt: string | null; deviceError: string | null; deviceErrorSince: string | null;
+  latestPunchAt: string | null; latestReceivedAt: string | null;
 };
 type Punch = {
   id: number; deviceSerial: string; deviceUserId: string; punchedAt: string;
@@ -174,7 +175,8 @@ export default function DeviceLogPage() {
               <Tile label="Bridge check-in" value={ago(d.lastSeenAt, now)} warn={stale}
                 sub={stale ? `expected ${time(new Date(next).toISOString())}` : `every ${span(intervalMs(d) / 1000)} · next ~${fmt(new Date(next).toISOString(), { hour: "2-digit", minute: "2-digit" })}`} />
               <Tile label="Last device read" value={ago(readAt, now)} sub={dateTime(readAt)} warn={unreachable || stale} />
-              <Tile label="Latest punch synced" value={time(d.lastSyncedAt)} sub={fmt(d.lastSyncedAt, { day: "2-digit", month: "short", year: "numeric" })} />
+              <Tile label="Latest punch synced" value={time(d.latestPunchAt ?? d.lastSyncedAt)}
+                sub={d.latestReceivedAt ? `received ${dateTime(d.latestReceivedAt)}` : fmt(d.lastSyncedAt, { day: "2-digit", month: "short", year: "numeric" })} />
               <Tile label="Clock drift" value={drift === null ? "—" : `${drift > 0 ? "+" : ""}${drift}s`}
                 sub="device vs bridge PC" warn={drift !== null && Math.abs(drift) > 120} />
               <Tile label="Records on device" value={d.counts?.records?.toLocaleString() ?? "—"}

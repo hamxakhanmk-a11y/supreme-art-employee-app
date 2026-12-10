@@ -33,8 +33,15 @@ export async function GET(req: NextRequest) {
 
   try {
     await ensureDeviceTables();
-    const [devices, punches, [day], [stored]] = await Promise.all([
+    const [deviceRows, latest, punches, [day], [stored]] = await Promise.all([
       db.select().from(attendanceDevices).orderBy(attendanceDevices.serial),
+      // The newest punch actually stored per device: the heartbeat's
+      // lastSyncedAt only updates once an hour.
+      db.select({
+        deviceSerial: devicePunches.deviceSerial,
+        punchedAt: sql<string>`max(${devicePunches.punchedAt})`,
+        receivedAt: sql<string>`max(${devicePunches.receivedAt})`,
+      }).from(devicePunches).groupBy(devicePunches.deviceSerial),
       db.select({
         id: devicePunches.id,
         deviceSerial: devicePunches.deviceSerial,
@@ -60,6 +67,12 @@ export async function GET(req: NextRequest) {
       db.select({ n: sql<number>`count(*)::int` }).from(devicePunches).where(where),
       db.select({ n: sql<number>`count(*)::int` }).from(devicePunches),
     ]);
+    const latestBy = new Map(latest.map(l => [l.deviceSerial, l]));
+    const devices = deviceRows.map(d => ({
+      ...d,
+      latestPunchAt: latestBy.get(d.serial)?.punchedAt ?? null,
+      latestReceivedAt: latestBy.get(d.serial)?.receivedAt ?? null,
+    }));
     return NextResponse.json({ date, devices, punches, dayTotal: day.n, storedTotal: stored.n });
   } catch (e) {
     return errorResponse(e);
