@@ -1,10 +1,13 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { usePageState } from "@/lib/usePageState";
 import Link from "next/link";
 import { useCanEdit, ViewOnlyNotice } from "@/components/MeProvider";
-import { sortEmployees, SHIFT_END } from "@/lib/attendance";
+import { sortEmployees, SORT_OPTIONS, type SortKey, SHIFT_END } from "@/lib/attendance";
 import { OVERTIME_STEP_MINUTES, overtimeHours } from "@/lib/deviceAttendance";
 import type { DeviceDayRow } from "@/app/api/attendance/device-day/route";
+import { SearchBox, SortBy } from "@/components/ListControls";
+import { empMatches } from "@/lib/listTools";
 
 function hm(min: number) {
   const h = Math.floor(min / 60), m = min % 60;
@@ -17,15 +20,21 @@ type Emp = {
 };
 
 export default function OvertimeClient({ employees }: { employees: Emp[] }) {
-  const canEdit = useCanEdit("attendance");
+  const canEdit = useCanEdit("attendance.overtime");
 
   const today = new Date().toISOString().slice(0, 10);
+  // The day being entered always starts at today (not remembered), so overtime is not put on a past day by accident.
   const [date, setDate] = useState(today);
   const [entries, setEntries] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [query, setQuery] = usePageState("q", "");
+  const [sort, setSort] = usePageState<SortKey>("sort", "id");
 
   const activeEmps = useMemo(() => sortEmployees(employees.filter(e => e.status === "active"), "id"), [employees]);
+
+  // What the grid shows. Saving and the day total still use every active employee, so a search never drops an entry.
+  const shownEmps = useMemo(() => sortEmployees(activeEmps.filter(e => empMatches(query, e)), sort), [activeEmps, query, sort]);
 
   // Load whatever's already recorded for the chosen date.
   useEffect(() => {
@@ -99,22 +108,9 @@ export default function OvertimeClient({ employees }: { employees: Emp[] }) {
 
   return (
     <div className="fade-up">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16, gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Overtime</h1>
-          <p style={{ color: "#888", marginTop: 4, fontSize: 13 }}>Record each employee&apos;s overtime hours for a day.</p>
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <Link href="/reports/overtime" className="btn">📊 Overtime Report</Link>
-          <Link href="/attendance" className="btn btn-back">← Mark Today</Link>
-        </div>
-      </div>
-
-      {!canEdit && <ViewOnlyNotice />}
-
-      {canEdit && (
-        <div className="card" style={{ padding: 16 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 12, flexWrap: "wrap" }}>
+        {canEdit && (
+          <>
             <span style={{ fontWeight: 800, fontSize: 14 }}>Record overtime for</span>
             <input type="date" value={date} onChange={e => setDate(e.target.value)} style={{ width: 160 }} />
             <button onClick={save} disabled={busy} className="btn btn-primary btn-sm">{busy ? "Saving…" : "Save"}</button>
@@ -125,15 +121,27 @@ export default function OvertimeClient({ employees }: { employees: Emp[] }) {
               </button>
             )}
             {msg && <span style={{ fontSize: 12.5, fontWeight: 600, color: msg.includes("✓") ? "#166534" : "#7C1F1F" }}>{msg}</span>}
-            <div style={{ flex: 1 }} />
-            <span style={{ fontSize: 12.5, color: "var(--text2)" }}>Day total: <b>{dayTotal || 0}</b> hrs</span>
-          </div>
+            <SearchBox width={280} value={query} onChange={setQuery} placeholder="🔍  Search by name, ID, department…" />
+            <SortBy options={SORT_OPTIONS} value={sort} onChange={setSort} />
+          </>
+        )}
+        <div style={{ flex: 1 }} />
+        {canEdit && <span style={{ fontSize: 12.5, color: "var(--text2)" }}>Day total: <b>{dayTotal || 0}</b> hrs</span>}
+        <Link href="/reports/overtime" className="btn">📊 Overtime Report</Link>
+        <Link href="/attendance" className="btn btn-back">← Mark Today</Link>
+      </div>
+
+      {!canEdit && <ViewOnlyNotice />}
+
+      {canEdit && (
+        <div className="card" style={{ padding: 12 }}>
           <div style={{ fontSize: 11.5, color: "var(--text3)", marginBottom: 10 }}>
             Enter hours (e.g. 2 or 1.5). Blank / 0 = none. &quot;Device&quot; is time inside after {SHIFT_END} from the fingerprint
             device (all of it on Sunday), not counting time out on a break. Fill from device rounds it down to the half hour.
           </div>
+          {shownEmps.length === 0 && <div style={{ color: "var(--text3)", fontSize: 13, padding: "8px 0" }}>No employee matches “{query}”.</div>}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))", gap: 8 }}>
-            {activeEmps.map(e => (
+            {shownEmps.map(e => (
               <label key={e.id} style={{ display: "flex", alignItems: "center", gap: 8, border: "1px solid var(--border)", borderRadius: 8, padding: "6px 10px" }}>
                 <span style={{ flex: 1, fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {e.firstName} {e.lastName} <span style={{ color: "var(--text3)" }}>· {e.employeeId}</span>
@@ -144,7 +152,7 @@ export default function OvertimeClient({ employees }: { employees: Emp[] }) {
                     <span style={{ display: "block", fontSize: 11, color: "#B45309" }}>Night shift: enter by hand</span>
                   )}
                 </span>
-                <input type="number" min={0} step={0.5} inputMode="decimal"
+                <input type="number" min={0} step={0.5} inputMode="decimal" title="Hours, e.g. 2 or 1.5 — blank or 0 is none"
                   value={entries[e.id] ?? ""} onChange={ev => setEntries(p => ({ ...p, [e.id]: ev.target.value }))}
                   style={{ width: 66, textAlign: "right" }} placeholder="0" />
                 <span style={{ fontSize: 11, color: "var(--text3)" }}>hrs</span>

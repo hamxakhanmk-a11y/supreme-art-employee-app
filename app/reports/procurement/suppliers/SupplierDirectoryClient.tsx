@@ -2,9 +2,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { usePageState } from "@/lib/usePageState";
 import { inReportRange, reportLetterhead } from "@/lib/report-export";
 import { downloadWorkbookXlsx } from "@/lib/xlsx";
 import { fmtMoney, fmtDate } from "@/lib/procurement";
+import { StatChip } from "@/components/ReportExportControls";
+import { PhoneFilters, SearchBox, SortBy, type SortOption } from "@/components/ListControls";
+import { cmpText } from "@/lib/listTools";
+import { productKey } from "@/lib/rateChanges";
+import { useColumnFilters } from "@/components/ColumnFilter";
 
 export interface DirectoryRow {
   product: string;
@@ -24,9 +30,62 @@ export interface DirectoryRow {
   taxPct: number;
   taxValue: number;
   net: number | null;
+  discount: number;      // the PO line's own discount (PO Discount column), Rs
+  received: "none" | "partial" | "full";   // what has arrived of this PO line on GRRs
+  receivedQty: number;
+  orderedQty: number | null;
+}
+
+// Received only: one row per GRR line, on its GRR date, valued as the dashboard's Procurement is
+// (see lib/expenses.ts), so the two totals agree for the same dates.
+export interface ReceivedRow {
+  lineId: string;
+  date: string;          // GRR date
+  product: string;
+  supplier: string;
+  grr: string;           // "GRR 15110"
+  href: string;
+  po: string;            // "PO 10234"
+  poDate: string;
+  qty: number;           // quantity valued (never more than was left on the PO line)
+  rate: number;
+  taxPct: number;
+  net: number;           // after the PO's discount share
+  calc: string;
 }
 
 type ViewMode = "orders" | "byProduct";
+
+// Sorting. "Every order" lists rows (newest first by default); "By product" lists product groups (A-Z by
+// default), so its choices reorder whole groups and keep each product's suppliers together.
+type DirSort = "date" | "dateAsc" | "product" | "supplier" | "rate" | "net" | "az" | "za" | "suppliers" | "ordered";
+const ORDER_SORT_OPTIONS: SortOption<DirSort>[] = [
+  { value: "date", label: "Latest order" },
+  { value: "dateAsc", label: "Oldest order" },
+  { value: "product", label: "Product A-Z" },
+  { value: "supplier", label: "Supplier A-Z" },
+  { value: "rate", label: "Rate (highest first)" },
+  { value: "net", label: "Net value (highest first)" },
+];
+const PRODUCT_SORT_OPTIONS: SortOption<DirSort>[] = [
+  { value: "az", label: "Product A-Z" },
+  { value: "za", label: "Product Z-A" },
+  { value: "suppliers", label: "Most suppliers" },
+  { value: "ordered", label: "Most ordered" },
+];
+const ORDER_SORTS: Partial<Record<DirSort, (a: DirectoryRow, b: DirectoryRow) => number>> = {
+  dateAsc: (a, b) => (a.date || "").localeCompare(b.date || ""),
+  product: (a, b) => cmpText(a.product, b.product),
+  supplier: (a, b) => cmpText(a.supplier, b.supplier),
+  rate: (a, b) => (b.rate ?? -1) - (a.rate ?? -1),
+  net: (a, b) => (b.net ?? -1) - (a.net ?? -1),
+};
+type ProductEntry = [string, Map<string, { count: number }>];
+const PRODUCT_SORTS: Partial<Record<DirSort, (a: ProductEntry, b: ProductEntry) => number>> = {
+  za: (a, b) => b[0].localeCompare(a[0]),
+  suppliers: (a, b) => b[1].size - a[1].size,
+  ordered: (a, b) => [...b[1].values()].reduce((s, x) => s + x.count, 0) - [...a[1].values()].reduce((s, x) => s + x.count, 0),
+};
 
 // "1,250.00 / Pcs" — blank when no rate was ever entered on the PO line.
 function rateLabel(rate: number | null, uom: string): string {
@@ -87,7 +146,8 @@ function NotedMark() {
 
 // A rate / tax % noted by hand against this product + supplier. Shown in
 // place of the PO's own figures when present — see RateNotes below.
-export type RateNote = { rate: number | null; taxPct: number | null };
+// uom: the unit the noted rate is per, where it differs from (or is missing on) the PO.
+export type RateNote = { rate: number | null; taxPct: number | null; uom?: string | null };
 // Keyed on the same exact product description + supplier name the By-product
 // view groups on. JSON-encoded rather than joined with a separator, so a
 // product name containing that separator can't collide with another key.
@@ -102,23 +162,30 @@ function taxPctLabel(rate: number | null, taxPct: number): string {
   return `${taxPct}%`;
 }
 
-// byProductOnly — roles granted `suppliers` (Engineer, say) get the
-// By-product list and nothing else; the per-order view and its order values
-// stay with the owner. canEditRates — whether the rate / tax % cells on that
-// list can be corrected in place.
+// views — which of the three this role has (Access Register: Supplier Directory · By product / Every
+// order / Received only). Every order carries the order values; without it they are never sent here.
+// canEditRates — whether the rate / tax % cells on the By-product list can be corrected in place.
 export default function SupplierDirectoryClient({
-  rows, rateNotes = {}, byProductOnly = false, canEditRates = false,
-}: { rows: DirectoryRow[]; rateNotes?: RateNotes; byProductOnly?: boolean; canEditRates?: boolean }) {
+  rows, rateNotes = {}, views = { byProduct: true, orders: true, received: true }, canEditRates = false, received = [], receivedNotCounted = 0,
+}: { rows: DirectoryRow[]; rateNotes?: RateNotes; views?: { byProduct: boolean; orders: boolean; received: boolean }; canEditRates?: boolean; received?: ReceivedRow[]; receivedNotCounted?: number }) {
+  // Without Every order, Received only is switched on from By product (as it always was for those roles).
+  const byProductOnly = !views.orders;
+  // Only Received only: that list is the page.
+  const receivedForced = views.received && !views.orders && !views.byProduct;
   const router = useRouter();
-  const [q, setQ] = useState("");
-  const [supplierFilter, setSupplierFilter] = useState("");
-  const [fromDate, setFromDate] = useState("");
-  const [toDate, setToDate] = useState("");
-  const [view, setView] = useState<ViewMode>(byProductOnly ? "byProduct" : "orders");
+  const [q, setQ] = usePageState("q", "");
+  const [supplierFilter, setSupplierFilter] = usePageState("supplier", "");
+  const [fromDate, setFromDate] = usePageState("from", "");
+  const [toDate, setToDate] = usePageState("to", "");
+  const [view, setView] = usePageState<ViewMode>("view", views.orders ? "orders" : "byProduct");
+  // Every order → what arrived instead: each GRR line in the From–To by its GRR date (see ReceivedRow).
+  const [receivedOnly, setReceivedOnly] = usePageState("receivedOnly", false);
   // Restricted roles are pinned to By-product no matter what `view` holds —
   // hiding the tabs alone would leave the per-order view one stray setView
   // away. Everything that branches on the view reads this, not `view`.
-  const activeView: ViewMode = byProductOnly ? "byProduct" : view;
+  const activeView: ViewMode = !views.orders ? "byProduct" : !views.byProduct ? "orders" : view;
+  // Each view has its own sort choices; the first of each is the order that view has always had.
+  const [sort, setSort] = usePageState<DirSort>("sort", byProductOnly && !receivedForced ? "az" : "date");
 
   // ---- Inline rate / tax editing (By product view) ----
   // Saves a note against this product + supplier and nothing more: the PO the
@@ -128,11 +195,13 @@ export default function SupplierDirectoryClient({
   const [editKey, setEditKey] = useState<string | null>(null);
   const [rateDraft, setRateDraft] = useState("");
   const [taxDraft, setTaxDraft] = useState("");
+  const [uomDraft, setUomDraft] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
   function startEdit(row: FlatRow) {
     setEditKey(noteKey(row.product, row.supplier));
     setRateDraft(row.shownRate == null ? "" : String(row.shownRate));
     setTaxDraft(row.shownRate == null ? "" : String(row.shownTaxPct));
+    setUomDraft(row.shownUom);
   }
   async function saveEdit(row: FlatRow) {
     setSavingEdit(true);
@@ -141,7 +210,8 @@ export default function SupplierDirectoryClient({
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           product: row.product, supplier: row.supplier,
-          rate: rateDraft.trim(), tax: taxDraft.trim(),
+          // The PO's own unit is not saved as a note, so the row keeps following the POs until it is changed.
+          rate: rateDraft.trim(), tax: taxDraft.trim(), uom: uomDraft.trim() === row.poUom ? "" : uomDraft.trim(),
         }),
       });
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.error || "Save failed"); }
@@ -158,19 +228,85 @@ export default function SupplierDirectoryClient({
 
   const inRange = (r: DirectoryRow) => inReportRange(r.date, fromDate, toDate);
 
-  const filteredOrders = useMemo(() => rows.filter(r => {
+  // By product treats one product however its name was typed (owner, 2026-11-05): case, spaces and
+  // punctuation ignored, "50 gm" = "50gm" = "50 gram" (see productKey). The group shows the name as
+  // the newest PO wrote it. Every order keeps each PO's own wording.
+  const canonRows = useMemo(() => {
+    const newest = new Map<string, DirectoryRow>();
+    for (const r of rows) {
+      const k = productKey(r.product) || r.product;
+      const cur = newest.get(k);
+      if (!cur || r.poNo > cur.poNo || (r.poNo === cur.poNo && (r.date || "") > (cur.date || ""))) newest.set(k, r);
+    }
+    return rows.map(r => {
+      const name = newest.get(productKey(r.product) || r.product)?.product ?? r.product;
+      return name === r.product ? r : { ...r, product: name };
+    });
+  }, [rows]);
+  // Rate notes under the same names. A note saved under another spelling still counts; one saved
+  // under the shown name wins.
+  const canonNotes = useMemo(() => {
+    const nameOf = new Map<string, string>();
+    for (const r of canonRows) nameOf.set(productKey(r.product) || r.product, r.product);
+    const out: RateNotes = {};
+    for (const [k, note] of Object.entries(rateNotes)) {
+      let product: string, supplier: string;
+      try { [product, supplier] = JSON.parse(k); } catch { continue; }
+      const name = nameOf.get(productKey(product) || product) ?? product;
+      const ck = noteKey(name, supplier);
+      if (!(ck in out) || product === name) out[ck] = note;
+    }
+    return out;
+  }, [canonRows, rateNotes]);
+
+  const ordersListed = useMemo(() => rows.filter(r => {
     if (supplierFilter && r.supplier !== supplierFilter) return false;
     if (!inRange(r)) return false;
     const s = q.trim().toLowerCase();
     if (!s) return true;
     return `${r.product} ${r.supplier}`.toLowerCase().includes(s);
-  }).sort((a, b) => (b.date || "").localeCompare(a.date || "")), [rows, q, supplierFilter, fromDate, toDate]);
+  }).sort((a, b) => (ORDER_SORTS[sort]?.(a, b) ?? 0) || (b.date || "").localeCompare(a.date || "")), [rows, q, supplierFilter, fromDate, toDate, sort]);
+
+  const RECEIVED_SORTS: Partial<Record<DirSort, (a: ReceivedRow, b: ReceivedRow) => number>> = {
+    dateAsc: (a, b) => a.date.localeCompare(b.date),
+    product: (a, b) => cmpText(a.product, b.product),
+    supplier: (a, b) => cmpText(a.supplier, b.supplier),
+    rate: (a, b) => b.rate - a.rate,
+    net: (a, b) => b.net - a.net,
+  };
+  const receivedListed = useMemo(() => received.filter(r => {
+    if (supplierFilter && r.supplier !== supplierFilter) return false;
+    if (!inReportRange(r.date, fromDate, toDate)) return false;
+    const s = q.trim().toLowerCase();
+    return !s || `${r.product} ${r.supplier} ${r.grr} ${r.po}`.toLowerCase().includes(s);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }).sort((a, b) => (RECEIVED_SORTS[sort]?.(a, b) ?? 0) || b.date.localeCompare(a.date)), [received, q, supplierFilter, fromDate, toDate, sort]);
+  // Green ▼ column filters (as the Tracker Sale Report), one set per view: a tick list where values repeat
+  // (supplier, brand), a search where they don't (dates, products, GRR / PO numbers).
+  const cfReceived = useColumnFilters(receivedListed, {
+    date: { label: "GRR Date", kind: "search", get: r => fmtDate(r.date) },
+    product: { label: "Product / Description", kind: "search", get: r => r.product },
+    supplier: { label: "Supplier", kind: "list", get: r => r.supplier },
+    grrPo: { label: "GRR / PO", kind: "search", get: r => [r.grr, r.po] },
+  });
+  const filteredReceived = cfReceived.rows;
+  const cfOrders = useColumnFilters(ordersListed, {
+    date: { label: "Date", kind: "search", get: r => (r.date ? fmtDate(r.date) : "") },
+    product: { label: "Product / Description", kind: "search", get: r => r.product },
+    supplier: { label: "Supplier", kind: "list", get: r => r.supplier },
+    brand: { label: "Brand", kind: "list", get: r => r.supplierBrand },
+  });
+  const filteredOrders = cfOrders.rows;
+  const receivedTotal = useMemo(() => filteredReceived.reduce((s, r) => s + r.net, 0), [filteredReceived]);
+  // The owner switches Every order to it; roles without Every order switch By product to it.
+  const showReceived = views.received && (receivedForced || (receivedOnly && (activeView === "orders" || byProductOnly)));
 
   const ordersTotals = useMemo(() => filteredOrders.reduce((s, r) => ({
     gross: s.gross + (r.gross ?? 0),
     tax: s.tax + r.taxValue,
     net: s.net + (r.net ?? 0),
-  }), { gross: 0, tax: 0, net: 0 }), [filteredOrders]);
+    discount: s.discount + (r.discount || 0),
+  }), { gross: 0, tax: 0, net: 0, discount: 0 }), [filteredOrders]);
 
   // One row per (product, supplier) pair — every order of that product from
   // that supplier, any month, collapses into this single row (count tracks
@@ -187,11 +323,12 @@ export default function SupplierDirectoryClient({
   type FlatRow = {
     product: string; supplier: string; agg: SupplierAgg;
     isFirstOfProduct: boolean; groupSize: number;
-    shownRate: number | null; shownTaxPct: number; noted: boolean;
+    productCount: number;   // the product's POs from every supplier (in the dates)
+    shownRate: number | null; shownTaxPct: number; shownUom: string; poUom: string; noted: boolean;
   };
-  const byProduct = useMemo(() => {
+  const byProductListed = useMemo(() => {
     const map = new Map<string, Map<string, SupplierAgg>>();
-    for (const r of rows) {
+    for (const r of canonRows) {
       if (!inRange(r)) continue;
       let suppliersMap = map.get(r.product);
       if (!suppliersMap) { suppliersMap = new Map(); map.set(r.product, suppliersMap); }
@@ -205,49 +342,77 @@ export default function SupplierDirectoryClient({
       } else {
         cur.count += 1;
         if (r.poNo > cur.poNo) {
-          cur.rate = r.rate; cur.uom = r.uom; cur.taxPct = r.taxPct; cur.poNo = r.poNo; cur.poId = r.poId;
+          cur.rate = r.rate; cur.uom = r.uom || cur.uom; cur.taxPct = r.taxPct; cur.poNo = r.poNo; cur.poId = r.poId;
           cur.brand = r.supplierBrand; cur.address = r.supplierAddress; cur.phone = r.supplierPhone;
           cur.concernedPerson = r.supplierConcernedPerson; cur.ntn = r.supplierNtn; cur.strn = r.supplierStrn;
-        }
+        } else if (!cur.uom && r.uom) cur.uom = r.uom;
       }
     }
     let products = [...map.entries()];
     if (supplierFilter) products = products.filter(([, m]) => m.has(supplierFilter));
     const s = q.trim().toLowerCase();
     if (s) products = products.filter(([product, m]) => product.toLowerCase().includes(s) || [...m.keys()].some(sp => sp.toLowerCase().includes(s)));
-    products.sort((a, b) => a[0].localeCompare(b[0]));
+    products.sort((a, b) => (PRODUCT_SORTS[sort]?.(a, b) ?? 0) || a[0].localeCompare(b[0]));
 
+    // A product's unit from any supplier's PO, for a supplier whose POs never gave one.
+    const productUom = (m: Map<string, SupplierAgg>) => [...m.values()].sort((a, b) => b.poNo - a.poNo).find(a => a.uom)?.uom || "";
     const flat: FlatRow[] = [];
     for (const [product, suppliersMap] of products) {
+      const anyUom = productUom(suppliersMap);
       let entries = [...suppliersMap.entries()];
       if (supplierFilter) entries = entries.filter(([sp]) => sp === supplierFilter);
       entries.sort((a, b) => a[0].localeCompare(b[0]));
       entries.forEach(([supplier, agg], i) => {
-        const note = rateNotes[noteKey(product, supplier)];
+        const note = canonNotes[noteKey(product, supplier)];
         // Each field falls back independently, so noting just a tax % keeps
         // the PO's rate showing beside it.
         const shownRate = note?.rate ?? agg.rate;
         const shownTaxPct = note?.taxPct ?? agg.taxPct;
+        // The unit noted here, else the POs': this supplier's latest that has one, else any supplier's for the product.
+        const poUom = agg.uom || anyUom;
+        const shownUom = note?.uom || poUom;
         flat.push({
           product, supplier, agg, isFirstOfProduct: i === 0, groupSize: entries.length,
-          shownRate, shownTaxPct, noted: note != null,
+          productCount: [...suppliersMap.values()].reduce((t, a) => t + a.count, 0),
+          shownRate, shownTaxPct, shownUom, poUom, noted: note != null,
         });
       });
     }
     return flat;
-  }, [rows, rateNotes, q, supplierFilter, fromDate, toDate]);
+  }, [canonRows, canonNotes, q, supplierFilter, fromDate, toDate, sort]);
+  const cfProduct = useColumnFilters(byProductListed, {
+    product: { label: "Product / Description", kind: "search", get: r => r.product },
+    supplier: { label: "Supplier", kind: "list", get: r => r.supplier },
+    brand: { label: "Brand", kind: "list", get: r => r.agg.brand },
+  });
+  // A column filter can take out some of a product's suppliers: its merged cell then spans the ones left.
+  const byProduct = useMemo(() => {
+    const list = cfProduct.rows;
+    if (list === byProductListed) return list;
+    return list.map((r, i) => {
+      const first = i === 0 || list[i - 1].product !== r.product;
+      let size = 1;
+      if (first) while (i + size < list.length && list[i + size].product === r.product) size++;
+      return { ...r, isFirstOfProduct: first, groupSize: first ? size : r.groupSize };
+    });
+  }, [cfProduct.rows, byProductListed]);
+  const cfView = showReceived ? cfReceived : activeView === "orders" ? cfOrders : cfProduct;
 
   // ---- Rate history (By product view) ----
   // Every order of one product from one supplier, newest first. Built from all
   // of the rows rather than the date-filtered ones, so the history is complete
   // whatever range the list above is showing.
-  const [historyFor, setHistoryFor] = useState<{ product: string; supplier: string } | null>(null);
+  // allSuppliers: every supplier's orders of the product, not only this supplier's.
+  const [historyFor, setHistoryFor] = useState<{ product: string; supplier: string; allSuppliers?: boolean } | null>(null);
   const history = useMemo(() => {
     if (!historyFor) return [];
-    return rows
-      .filter(r => r.product === historyFor.product && r.supplier === historyFor.supplier)
+    return canonRows
+      .filter(r => r.product === historyFor.product && (historyFor.allSuppliers || r.supplier === historyFor.supplier))
       .sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.poNo - a.poNo);
-  }, [rows, historyFor]);
+  }, [canonRows, historyFor]);
+  const suppliersOfHistory = useMemo(
+    () => historyFor ? new Set(canonRows.filter(r => r.product === historyFor.product).map(r => r.supplier)).size : 0,
+    [canonRows, historyFor]);
 
   // The rate it was before: the latest earlier order's rate that differs from the one
   // shown, in yellow beside it. Nothing when the rate has never changed. Clicking it
@@ -255,7 +420,7 @@ export default function SupplierDirectoryClient({
   // start an inline edit of the cell it's in.
   const ratesByPair = useMemo(() => {
     const m = new Map<string, { rate: number; uom: string }[]>();
-    for (const r of [...rows].sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.poNo - a.poNo)) {
+    for (const r of [...canonRows].sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.poNo - a.poNo)) {
       if (r.rate == null) continue;
       const k = noteKey(r.product, r.supplier);
       const list = m.get(k) ?? [];
@@ -263,7 +428,7 @@ export default function SupplierDirectoryClient({
       m.set(k, list);
     }
     return m;
-  }, [rows]);
+  }, [canonRows]);
   const oldRateTag = (product: string, supplier: string, shown: number | null) => {
     const old = ratesByPair.get(noteKey(product, supplier))?.find(x => x.rate !== shown);
     if (!old) return null;
@@ -286,19 +451,36 @@ export default function SupplierDirectoryClient({
     if (fromDate && toDate && fromDate > toDate) return;
     setExporting(true); setExportError("");
     try {
-    if (activeView === "orders") {
+    if (showReceived) {
+      await downloadWorkbookXlsx({
+        filename: "supplier-directory-received",
+        sheets: [{
+          sheetName: "Received", title: "SUPPLIER DIRECTORY — RECEIVED (BY GRR DATE)",
+          letterhead: reportLetterhead(fromDate, toDate), colWidths: [14,38,28,14,22,14,16,10,18,40],
+          headers: ["GRR Date", "Product / Description", "Supplier", "GRR", "PO", "Qty", "Rate", "Tax %", "Net Received", "Worked out as"],
+          rows: [
+            ...filteredReceived.map(r => [
+              fmtDate(r.date), r.product, r.supplier, r.grr, r.po + (r.poDate ? ` (${fmtDate(r.poDate)})` : ""),
+              r.qty.toLocaleString(), fmtMoney(r.rate, false), `${r.taxPct}%`, fmtMoney(r.net, false), r.calc,
+            ]),
+            ["", "", "", "", "", "", "", "Total", fmtMoney(receivedTotal, false), ""],
+          ],
+        }],
+      });
+    } else if (activeView === "orders") {
       await downloadWorkbookXlsx({
         filename: "product-supplier-directory",
         sheets: [{
           sheetName: "By order", title: "SUPPLIER DIRECTORY — EVERY ORDER",
-          letterhead: reportLetterhead(fromDate, toDate), colWidths: [34,38,28,20,18,12,18,18,18],
-          headers: ["Date", "Product / Description", "Supplier", "Brand", "Rate", "Tax %", "Gross", "Tax", "Net Value"],
+          letterhead: reportLetterhead(fromDate, toDate), colWidths: [34,38,28,20,18,12,18,18,18,16],
+          headers: ["Date", "Product / Description", "Supplier", "Brand", "Rate", "Tax %", "Gross", "Tax", "Net Value", "Discount"],
           rows: [
             ...filteredOrders.map(r => [
               r.date ? fmtDate(r.date) : "—", r.product, r.supplier, r.supplierBrand || "", rateLabel(r.rate, r.uom),
-              taxPctLabel(r.rate, r.taxPct), moneyOrDash(r.gross), taxLabel(r.gross, r.taxValue, r.taxPct), moneyOrDash(r.net),
+              taxPctLabel(r.rate, r.taxPct), moneyOrDash(r.gross), taxLabel(r.gross, r.taxValue, r.taxPct), moneyOrDash(r.net), r.discount ? fmtMoney(r.discount, false) : "—",
             ]),
-            ["", "", "", "", "", "Total", fmtMoney(ordersTotals.gross, false), fmtMoney(ordersTotals.tax, false), fmtMoney(ordersTotals.net, false)],
+            ["", "", "", "", "", "Total", fmtMoney(ordersTotals.gross, false), fmtMoney(ordersTotals.tax, false), fmtMoney(ordersTotals.net, false), fmtMoney(ordersTotals.discount, false)],
+            ...(ordersTotals.discount > 0 ? [["", "", "", "", "", "", "", "Total after discount", fmtMoney(ordersTotals.net - ordersTotals.discount, false), ""]] : []),
           ],
         }],
       });
@@ -311,8 +493,8 @@ export default function SupplierDirectoryClient({
           headers: ["Product / Description", "Supplier", "Brand", "Rate", "Tax %", "Total (Rate + Tax)", "Rate source"],
           rows: byProduct.map(r => [
             r.product, r.supplier + (r.agg.count > 1 ? ` (x${r.agg.count})` : ""), r.agg.brand || "",
-            rateLabel(r.shownRate, r.agg.uom), taxPctLabel(r.shownRate, r.shownTaxPct),
-            rateWithTaxLabel(r.shownRate, r.shownTaxPct, r.agg.uom),
+            rateLabel(r.shownRate, r.shownUom), taxPctLabel(r.shownRate, r.shownTaxPct),
+            rateWithTaxLabel(r.shownRate, r.shownTaxPct, r.shownUom),
             r.noted ? "Noted here" : "From PO",
           ]),
         }],
@@ -326,53 +508,123 @@ export default function SupplierDirectoryClient({
 
   return (
     <div className="fade-up">
-      {/* Row 1: search, supplier, and the way back. Row 2: the view tabs, the date range, Excel. */}
-      <div className="toolbar-row">
-        <input
-          value={q} onChange={e => setQ(e.target.value)}
-          placeholder="🔍 Product or supplier…"
-          style={{ width: 240 }}
-        />
-        <select value={supplierFilter} onChange={e => setSupplierFilter(e.target.value)} style={{ maxWidth: 220 }}>
-          <option value="">All suppliers</option>
-          {suppliers.map(s => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <div style={{ flex: 1 }} />
-        <Link href="/reports/procurement" className="btn btn-back btn-sm">← Back</Link>
-      </div>
-      <div className="toolbar-row">
-        {!byProductOnly && (
-          <div className="tabs">
-            <button className={`tab ${view === "orders" ? "active" : ""}`} onClick={() => setView("orders")}>Every order</button>
-            <button className={`tab ${view === "byProduct" ? "active" : ""}`} onClick={() => setView("byProduct")}>By product</button>
+      {/* One row, wrapping group by group: the count chip, search + sort + supplier, the view tabs, the
+          date range, and at the right end Excel and the way back. */}
+      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+          {showReceived
+            ? <StatChip label="Received lines" value={filteredReceived.length} />
+            : activeView === "orders"
+            ? <StatChip label="Orders" value={filteredOrders.length} />
+            : <StatChip label="Products" value={new Set(byProduct.map(r => r.product)).size} />}
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
+          <SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search product or supplier…" />
+          <SortBy options={activeView === "orders" || showReceived ? ORDER_SORT_OPTIONS : PRODUCT_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />
+        </div>
+        <PhoneFilters active={supplierFilter ? 1 : 0} label="Supplier">
+          <select value={supplierFilter} onChange={e => setSupplierFilter(e.target.value)} style={{ maxWidth: 220, width: "auto" }}>
+            <option value="">All suppliers</option>
+            {suppliers.map(s => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </PhoneFilters>
+        {views.orders && views.byProduct && (
+          <div className="tabs" style={{ flexShrink: 0 }}>
+            <button className={`tab ${view === "orders" ? "active" : ""}`} onClick={() => { setView("orders"); setSort("date"); }}>Every order</button>
+            <button className={`tab ${view === "byProduct" ? "active" : ""}`} onClick={() => { setView("byProduct"); setSort("az"); }}>By product</button>
           </div>
         )}
-        <label className="head-filter">From <input type="date" value={fromDate} max={toDate || undefined} onChange={e => setFromDate(e.target.value)} style={{ width: 138 }} /></label>
-        <label className="head-filter">To <input type="date" value={toDate} min={fromDate || undefined} onChange={e => setToDate(e.target.value)} style={{ width: 138 }} /></label>
-        <div style={{ flex: 1 }} />
-        {(exportError || (fromDate && toDate && fromDate > toDate)) && <span role="alert">{exportError || "From date must be on or before To date."}</span>}
-        <button className="btn btn-sm" disabled={exporting || !!(fromDate && toDate && fromDate > toDate)} onClick={exportXlsx}>{exporting ? "Exporting…" : "⬇ Excel"}</button>
+        {views.received && !receivedForced && (activeView === "orders" || byProductOnly) && (
+          <button type="button" aria-pressed={receivedOnly}
+            onClick={() => {
+              const next = !receivedOnly;
+              setReceivedOnly(next);
+              // Without Every order the button swaps between two lists with different sort choices.
+              if (byProductOnly) setSort(next ? "date" : "az");
+            }}
+            title="Show what arrived instead: every GRR line in the dates, by its GRR date, valued as the dashboard's Procurement"
+            style={{
+              padding: "6px 14px", fontSize: 12.5, fontWeight: 600, borderRadius: 999, cursor: "pointer", flexShrink: 0,
+              border: `1px solid ${receivedOnly ? "#15803D" : "var(--border)"}`,
+              background: receivedOnly ? "#15803D" : "var(--bg)", color: receivedOnly ? "#fff" : "var(--text)",
+            }}>{receivedOnly ? "✓ " : ""}Received only</button>
+        )}
+        <PhoneFilters active={(fromDate ? 1 : 0) + (toDate ? 1 : 0)} label="Dates">
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexShrink: 0 }}>
+          <label className="head-filter">From <input type="date" value={fromDate} max={toDate || undefined} onChange={e => setFromDate(e.target.value)} style={{ width: 138 }} /></label>
+          <label className="head-filter">To <input type="date" value={toDate} min={fromDate || undefined} onChange={e => setToDate(e.target.value)} style={{ width: 138 }} /></label>
+        </div>
+        </PhoneFilters>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginLeft: "auto", flexShrink: 0 }}>
+          {(exportError || (fromDate && toDate && fromDate > toDate)) && <span role="alert">{exportError || "From date must be on or before To date."}</span>}
+          <button className="btn" disabled={exporting || !!(fromDate && toDate && fromDate > toDate)} onClick={exportXlsx}>{exporting ? "Exporting…" : "⬇ Excel"}</button>
+          <Link href="/reports/procurement" className="btn btn-back">← Back</Link>
+        </div>
       </div>
 
+      {cfView.chips}
+      {cfView.modal}
       <div className="rpt-table-wrap rpt-table-wrap--fit">
-        {activeView === "orders" ? (
-          <table className="rpt-table">
+        {showReceived ? (
+          <table className="rpt-table m-cards">
             <thead>
               <tr>
-                <th>Date</th>
-                <th className="wrap">Product / Description</th>
-                <th className="wrap">Supplier</th>
-                <th>Brand</th>
+                <th>GRR Date {cfReceived.head("date")}</th>
+                <th className="wrap">Product / Description {cfReceived.head("product")}</th>
+                <th className="wrap">Supplier {cfReceived.head("supplier")}</th>
+                <th>GRR / PO {cfReceived.head("grrPo")}</th>
+                <th className="num">Qty</th>
+                <th className="num">Rate</th>
+                <th>Tax %</th>
+                <th className="num">Net Received</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredReceived.length === 0 && (
+                <tr><td colSpan={8} className="empty">Nothing received in these dates.</td></tr>
+              )}
+              {filteredReceived.map(r => (
+                <tr key={r.lineId} onClick={() => router.push(r.href)} className="rpt-row-clickable" title={`${r.calc} — tap to open the GRR`}>
+                  <td>{fmtDate(r.date)}</td>
+                  <td className="wrap m-title">{r.product}</td>
+                  <td className="wrap">{r.supplier}</td>
+                  <td style={{ fontSize: 12 }}>{r.grr}<div style={{ color: "var(--text2)" }}>{r.po}{r.poDate ? ` · ${fmtDate(r.poDate)}` : ""}</div></td>
+                  <td className="num">{r.qty.toLocaleString()}</td>
+                  <td className="num">{fmtMoney(r.rate, false)}</td>
+                  <td>{r.taxPct}%</td>
+                  <td className="num m-key" style={{ fontWeight: 700 }}>{fmtMoney(r.net, false)}</td>
+                </tr>
+              ))}
+            </tbody>
+            {filteredReceived.length > 0 && (
+              <tfoot>
+                <tr className="rpt-total-row">
+                  <td colSpan={7}>Total received — {filteredReceived.length} line{filteredReceived.length === 1 ? "" : "s"} · after PO discounts{receivedNotCounted > 0 ? ` · GRR lines with no rate, no PO or rejected are not counted` : ""}</td>
+                  <td className="num">{fmtMoney(receivedTotal, false)}</td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        ) : activeView === "orders" ? (
+          // Ten columns: kept to the screen width (sd-orders in globals.css) - the text columns wrap.
+          <table className="rpt-table sd-orders m-cards">
+            <thead>
+              <tr>
+                <th>Date {cfOrders.head("date")}</th>
+                <th className="wrap">Product / Description {cfOrders.head("product")}</th>
+                <th className="wrap">Supplier {cfOrders.head("supplier")}</th>
+                <th className="wrap">Brand {cfOrders.head("brand")}</th>
                 <th>Rate</th>
                 <th>Tax %</th>
                 <th className="num">Gross</th>
                 <th className="num">Tax</th>
                 <th className="num">Net Value</th>
+                <th className="num">Discount</th>
               </tr>
             </thead>
             <tbody>
               {filteredOrders.length === 0 && (
-                <tr><td colSpan={9} className="empty">No matching orders.</td></tr>
+                <tr><td colSpan={10} className="empty">No matching orders.</td></tr>
               )}
               {filteredOrders.map((r, i) => (
                 <tr
@@ -382,14 +634,23 @@ export default function SupplierDirectoryClient({
                   title="Tap to open this Purchase Order"
                 >
                   <td>{r.date ? fmtDate(r.date) : "—"}</td>
-                  <td className="wrap">{r.product}</td>
+                  <td className="wrap m-title">
+                    {r.product}
+                    {r.received !== "none" && (
+                      <div style={{ fontSize: 11, fontWeight: 600, color: r.received === "full" ? "#15803D" : "#B45309" }}>
+                        {r.received === "full" ? "✓ Received" : `◐ Part received · ${r.receivedQty.toLocaleString()}${r.orderedQty != null ? ` of ${r.orderedQty.toLocaleString()}` : ""}`}
+                      </div>
+                    )}
+                  </td>
                   <td className="wrap">{r.supplier}</td>
-                  <td style={{ fontSize: 12 }}>{r.supplierBrand || "—"}</td>
+                  <td className="wrap" style={{ fontSize: 12 }}>{r.supplierBrand || "—"}</td>
                   <td>{rateLabel(r.rate, r.uom)}</td>
                   <td>{taxPctLabel(r.rate, r.taxPct)}</td>
                   <td className="num">{moneyOrDash(r.gross)}</td>
-                  <td className="num">{taxLabel(r.gross, r.taxValue, r.taxPct)}</td>
-                  <td className="num" style={{ fontWeight: 700 }}>{moneyOrDash(r.net)}</td>
+                  {/* The Tax % column beside it already says the rate. */}
+                  <td className="num">{r.gross == null ? "—" : fmtMoney(r.taxValue, false) || "—"}</td>
+                  <td className="num m-key" style={{ fontWeight: 700 }}>{moneyOrDash(r.net)}</td>
+                  <td className="num">{r.discount ? fmtMoney(r.discount, false) : "—"}</td>
                 </tr>
               ))}
             </tbody>
@@ -400,17 +661,24 @@ export default function SupplierDirectoryClient({
                   <td className="num">{fmtMoney(ordersTotals.gross, false)}</td>
                   <td className="num">{fmtMoney(ordersTotals.tax, false)}</td>
                   <td className="num">{fmtMoney(ordersTotals.net, false)}</td>
+                  <td className="num">{fmtMoney(ordersTotals.discount, false)}</td>
                 </tr>
+                {ordersTotals.discount > 0 && (
+                  <tr className="rpt-total-row">
+                    <td colSpan={8} style={{ textAlign: "right" }}>Total after discount</td>
+                    <td className="num" colSpan={2}>{fmtMoney(ordersTotals.net - ordersTotals.discount, false)}</td>
+                  </tr>
+                )}
               </tfoot>
             )}
           </table>
         ) : (
-          <table className="rpt-table">
+          <table className="rpt-table m-cards">
             <thead>
               <tr>
-                <th className="wrap">Product / Description</th>
-                <th className="wrap">Supplier</th>
-                <th>Brand</th>
+                <th className="wrap">Product / Description {cfProduct.head("product")}</th>
+                <th className="wrap">Supplier {cfProduct.head("supplier")}</th>
+                <th>Brand {cfProduct.head("brand")}</th>
                 <th>Rate</th>
                 <th>Tax %</th>
                 <th>Total</th>
@@ -423,9 +691,9 @@ export default function SupplierDirectoryClient({
               {byProduct.map((r, i) => (
                 <tr
                   key={`${r.product}__${r.supplier}__${i}`}
-                  onClick={() => openPo(r.agg.poId)}
+                  onClick={() => (r.productCount > 1 ? setHistoryFor({ product: r.product, supplier: r.supplier, allSuppliers: r.agg.count === 1 }) : openPo(r.agg.poId))}
                   className="rpt-row-clickable"
-                  title="Tap to open this supplier's most recent PO for this product"
+                  title={r.agg.count > 1 ? `Tap to see all ${r.agg.count} POs of this product from this supplier` : r.productCount > 1 ? `Tap to see all ${r.productCount} POs of this product` : "Tap to open the PO for this product"}
                 >
                   {r.isFirstOfProduct && (
                     <td
@@ -438,16 +706,29 @@ export default function SupplierDirectoryClient({
                       }}
                     >
                       {r.product}
+                      {r.groupSize > 1 && (
+                        <div>
+                          <button type="button" className="sd-pos-btn" style={{ marginLeft: 0, marginTop: 4 }} title="Every PO of this product, from all its suppliers"
+                            onClick={e => { e.stopPropagation(); setHistoryFor({ product: r.product, supplier: r.supplier, allSuppliers: true }); }}>
+                            All {r.productCount} POs ›
+                          </button>
+                        </div>
+                      )}
                     </td>
                   )}
                   <td className="wrap">
                     {r.supplier}
-                    {r.agg.count > 1 && <span style={{ marginLeft: 6, fontSize: 11, color: "var(--text3)" }}>×{r.agg.count}</span>}
+                    {r.agg.count > 1 && (
+                      <button type="button" className="sd-pos-btn" title="Every PO of this product from this supplier"
+                        onClick={e => { e.stopPropagation(); setHistoryFor({ product: r.product, supplier: r.supplier }); }}>
+                        {r.agg.count} POs ›
+                      </button>
+                    )}
                   </td>
                   <td style={{ fontSize: 12 }}>{r.agg.brand || "—"}</td>
                   {!canEditRates ? (
                     <>
-                      <td>{rateLabel(r.shownRate, r.agg.uom)}{r.noted && <NotedMark />}{oldRateTag(r.product, r.supplier, r.shownRate)}</td>
+                      <td>{rateLabel(r.shownRate, r.shownUom)}{r.noted && <NotedMark />}{oldRateTag(r.product, r.supplier, r.shownRate)}</td>
                       <td>{taxPctLabel(r.shownRate, r.shownTaxPct)}</td>
                     </>
                   ) : editKey === noteKey(r.product, r.supplier) ? (
@@ -460,7 +741,13 @@ export default function SupplierDirectoryClient({
                           placeholder="Rate"
                           style={{ width: 90, padding: "4px 7px", fontSize: 12.5, border: "1px solid var(--border)", borderRadius: 5 }}
                         />
-                        {r.agg.uom && <span style={{ marginLeft: 5, fontSize: 11.5, color: "var(--text3)" }}>/ {r.agg.uom}</span>}
+                        <span style={{ margin: "0 4px", fontSize: 11.5, color: "var(--text3)" }}>/</span>
+                        <input
+                          list="sd-uoms" value={uomDraft} onChange={e => setUomDraft(e.target.value)}
+                          onKeyDown={e => { if (e.key === "Enter") saveEdit(r); if (e.key === "Escape") setEditKey(null); }}
+                          placeholder="unit" title="What the rate is per — ton, ream, kg, pcs… Blank = the PO's own unit"
+                          style={{ width: 70, padding: "4px 7px", fontSize: 12.5, border: "1px solid var(--border)", borderRadius: 5 }}
+                        />
                       </td>
                       <td onClick={e => e.stopPropagation()} style={{ whiteSpace: "nowrap" }}>
                         <input
@@ -482,10 +769,10 @@ export default function SupplierDirectoryClient({
                         onClick={e => { e.stopPropagation(); startEdit(r); }}
                         className="rpt-row-clickable"
                         title={r.noted
-                          ? "Your noted rate — click to change it. Clear both fields to go back to the PO's rate."
-                          : "From this product's latest PO. Click to note your own rate — the PO won't change."}
+                          ? "Your noted rate — click to change it. Clear rate, tax and unit to go back to the PO's."
+                          : "From this product's latest PO. Click to note your own rate and unit — the PO won't change."}
                       >
-                        {rateLabel(r.shownRate, r.agg.uom)}{r.noted && <NotedMark />} <span style={{ color: "var(--text3)", fontSize: 11 }}>✎</span>{oldRateTag(r.product, r.supplier, r.shownRate)}
+                        {rateLabel(r.shownRate, r.shownUom)}{!r.shownUom && r.shownRate != null && <span style={{ color: "var(--text3)", fontSize: 11 }} title="No unit yet — click to add one"> / unit?</span>}{r.noted && <NotedMark />} <span style={{ color: "var(--text3)", fontSize: 11 }}>✎</span>{oldRateTag(r.product, r.supplier, r.shownRate)}
                       </td>
                       <td
                         onClick={e => { e.stopPropagation(); startEdit(r); }}
@@ -498,7 +785,7 @@ export default function SupplierDirectoryClient({
                       </td>
                     </>
                   )}
-                  <td style={{ fontWeight: 700 }} title="Rate plus sales tax">{rateWithTaxLabel(r.shownRate, r.shownTaxPct, r.agg.uom)}</td>
+                  <td style={{ fontWeight: 700 }} title="Rate plus sales tax">{rateWithTaxLabel(r.shownRate, r.shownTaxPct, r.shownUom)}</td>
                 </tr>
               ))}
             </tbody>
@@ -506,19 +793,29 @@ export default function SupplierDirectoryClient({
         )}
       </div>
 
+      <datalist id="sd-uoms">
+        {[...new Set([...rows.map(r => r.uom).filter(Boolean), "kg", "ton", "ream", "pcs", "sheet", "ltr", "drum", "roll", "box", "packet", "meter", "set"])].map(u => <option key={u} value={u} />)}
+      </datalist>
+
       {historyFor && (
         <div onClick={() => setHistoryFor(null)} style={{
           position: "fixed", inset: 0, background: "rgba(0,0,0,0.45)", zIndex: 100,
           display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
         }}>
-          <div onClick={ev => ev.stopPropagation()} className="card" style={{ maxWidth: 560, width: "100%", padding: 20, maxHeight: "85vh", display: "flex", flexDirection: "column" }}>
+          <div onClick={ev => ev.stopPropagation()} className="card" style={{ maxWidth: 760, width: "100%", padding: 20, maxHeight: "85vh", display: "flex", flexDirection: "column" }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start" }}>
               <div>
-                <div style={{ fontSize: 16, fontWeight: 800 }}>Rate history</div>
-                <div style={{ fontSize: 13, color: "var(--text2)", marginTop: 2 }}>{historyFor.product} — {historyFor.supplier}</div>
+                <div style={{ fontSize: 16, fontWeight: 800 }}>Every PO of this product</div>
+                <div style={{ fontSize: 13, color: "var(--text2)", marginTop: 2 }}>{historyFor.product} — {historyFor.allSuppliers ? "all suppliers" : historyFor.supplier}</div>
               </div>
               <button className="btn btn-sm" onClick={() => setHistoryFor(null)}>Close</button>
             </div>
+            {suppliersOfHistory > 1 && (
+              <div className="tabs" style={{ marginTop: 10, alignSelf: "flex-start" }}>
+                <button className={`tab ${historyFor.allSuppliers ? "" : "active"}`} onClick={() => setHistoryFor({ ...historyFor, allSuppliers: false })}>{historyFor.supplier}</button>
+                <button className={`tab ${historyFor.allSuppliers ? "active" : ""}`} onClick={() => setHistoryFor({ ...historyFor, allSuppliers: true })}>All {suppliersOfHistory} suppliers</button>
+              </div>
+            )}
             {(() => {
               const rates = history.map(h => h.rate).filter((x): x is number => x != null);
               const uom = history.find(h => h.uom)?.uom || "";
@@ -536,21 +833,26 @@ export default function SupplierDirectoryClient({
             <div style={{ overflowY: "auto" }}>
               <table className="rpt-table">
                 <thead>
-                  <tr><th>Date</th><th>PO #</th><th>Rate</th><th>Tax %</th><th>Change</th></tr>
+                  <tr><th>Date</th><th>PO #</th>{historyFor.allSuppliers && <th>Supplier</th>}<th className="num">Qty</th><th>Rate</th><th>Tax %</th><th>Change</th><th>Received</th></tr>
                 </thead>
                 <tbody>
                   {history.map((h, i) => {
                     // Compared with the next row down, i.e. the previous order that had a rate.
-                    const prev = history.slice(i + 1).find(p => p.rate != null);
+                    const prev = history.slice(i + 1).find(p => p.rate != null && (!historyFor.allSuppliers || p.supplier === h.supplier));
                     const diff = h.rate != null && prev?.rate != null ? h.rate - prev.rate : null;
                     return (
                       <tr key={`${h.poId}-${i}`} className="rpt-row-clickable" onClick={() => openPo(h.poId)} title="Open this Purchase Order">
                         <td>{h.date ? fmtDate(h.date) : "—"}</td>
-                        <td>{h.poNo}</td>
+                        <td style={{ fontWeight: 700, color: "var(--brand)" }}>{h.poNo}</td>
+                        {historyFor.allSuppliers && <td className="wrap">{h.supplier}</td>}
+                        <td className="num">{h.orderedQty != null ? h.orderedQty.toLocaleString() : "—"}{h.orderedQty != null && h.uom ? <span style={{ color: "var(--text3)" }}> {h.uom}</span> : null}</td>
                         <td>{rateLabel(h.rate, h.uom)}</td>
                         <td>{taxPctLabel(h.rate, h.taxPct)}</td>
                         <td style={{ fontWeight: 700, color: diff == null || diff === 0 ? "var(--text3)" : diff > 0 ? "#DC2626" : "#15803D" }}>
                           {diff == null ? "—" : diff === 0 ? "same" : `${diff > 0 ? "▲" : "▼"} ${fmtMoney(Math.abs(diff), false)}`}
+                        </td>
+                        <td style={{ fontSize: 12, fontWeight: 600, whiteSpace: "nowrap", color: h.received === "full" ? "#15803D" : h.received === "partial" ? "#B45309" : "var(--text3)" }}>
+                          {h.received === "full" ? "✓ Received" : h.received === "partial" ? `◐ ${h.receivedQty.toLocaleString()} so far` : "Not yet"}
                         </td>
                       </tr>
                     );
@@ -559,7 +861,7 @@ export default function SupplierDirectoryClient({
               </table>
             </div>
             <p style={{ fontSize: 11, color: "var(--text3)", margin: "10px 0 0" }}>
-              Rates as entered on each Purchase Order. A rate noted by hand on the list is not part of this history.
+              Newest first. Tap a line to open that Purchase Order. Rates as entered on each PO — a rate noted by hand on the list is not part of this history.
             </p>
           </div>
         </div>

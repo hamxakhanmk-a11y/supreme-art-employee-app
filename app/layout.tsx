@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import TopNav from "@/components/TopNav";
 import Sidebar from "@/components/Sidebar";
@@ -6,6 +6,8 @@ import AppIntro from "@/components/AppIntro";
 import PrintWatermark from "@/components/PrintWatermark";
 import PrintTextareas from "@/components/PrintTextareas";
 import { MeProvider } from "@/components/MeProvider";
+import NavRecorder from "@/components/NavRecorder";
+import ResponsiveTables from "@/components/ResponsiveTables";
 import TestEnvBanner from "@/components/TestEnvBanner";
 import { APP_NAME, TEST_APP_NAME, appEnv } from "@/lib/appEnv";
 
@@ -13,7 +15,14 @@ const isTest = appEnv() === "test";
 
 export const metadata: Metadata = {
   title: isTest ? TEST_APP_NAME : APP_NAME,
-  description: "Supreme Art enterprise portal — HR, forms, reports, salary, KPI, procurement, station, and store.",
+  description: "Supreme Art enterprise portal — HR, forms, reports, salary, KPI, procurement and station.",
+};
+
+// Phones: the page is laid out at the screen's own width (no pinch-zoomed desktop page); the browser bar matches the white top bar.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({
@@ -30,6 +39,8 @@ export default function RootLayout({
       <body>
         <MeProvider>
           {isTest && <TestEnvBanner />}
+          <NavRecorder />
+          <ResponsiveTables />
           <AppIntro />
           <PrintWatermark />
           <PrintTextareas />

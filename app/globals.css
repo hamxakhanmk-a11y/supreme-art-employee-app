@@ -420,6 +420,13 @@ th.num, th.num-strong { text-align: right; }
 .rpt-table-wrap--fit .rpt-table th, .rpt-table-wrap--fit .rpt-table td { padding: 7px 10px; }
 /* Long names wrap instead of widening the table, so it fits the screen without sideways scrolling. */
 .rpt-table-wrap--fit .rpt-table th.wrap, .rpt-table-wrap--fit .rpt-table td.wrap { white-space: normal; min-width: 120px; max-width: 420px; }
+/* Supplier Directory, Every order: ten columns kept to the screen - tighter cells, the product / supplier / brand
+   columns wrap at a width that shrinks with the screen. */
+.rpt-table-wrap--fit .rpt-table.sd-orders th, .rpt-table-wrap--fit .rpt-table.sd-orders td { padding: 7px 8px; }
+.rpt-table.sd-orders td.wrap:nth-child(2), .rpt-table.sd-orders th.wrap:nth-child(2) { min-width: 150px; max-width: min(300px, 22vw); }
+.rpt-table.sd-orders td.wrap:nth-child(3), .rpt-table.sd-orders th.wrap:nth-child(3) { min-width: 100px; max-width: min(170px, 11vw); }
+.rpt-table.sd-orders td.wrap:nth-child(4), .rpt-table.sd-orders th.wrap:nth-child(4) { min-width: 54px; max-width: 90px; }
+@media (max-width: 1400px) { .rpt-table.sd-orders { font-size: 12.5px; } .rpt-table-wrap--fit .rpt-table.sd-orders th, .rpt-table-wrap--fit .rpt-table.sd-orders td { padding: 6px 6px; } }
 .rpt-total-row td {
   position: sticky; bottom: 0; z-index: 2;
   background: var(--bg2); font-weight: 700; color: var(--text);
@@ -438,16 +445,12 @@ th.num, th.num-strong { text-align: right; }
    this strip it's hidden and the active chip gets a plain solid background
    instead, same colours, just not animated.
 
-   .app-body also gets a CSS zoom below 860px, scaling every page's text,
-   spacing and tables down together — most of this app's sizing is inline
-   px styles set per-component, not rem-based, so a root font-size tweak
-   wouldn't reach most of it; zoom scales the rendered pixels uniformly
-   without having to touch every component. Scoped to .app-body (not
-   html/body) so TopNav — sticky, with a position:fixed sign-out overlay —
-   stays at its real size and un-affected. ---------- */
+   Pages keep their real size on a phone (no shrinking zoom): text stays
+   readable and taps land where they look. Wide lists turn into cards
+   instead (see "Card tables" below). ---------- */
 .app-main { padding: 1.75rem; }
 @media (max-width: 860px) {
-  .app-body { flex-direction: column !important; align-items: stretch !important; zoom: 0.85; }
+  .app-body { flex-direction: column !important; align-items: stretch !important; }
   .app-sidebar {
     position: static !important;
     top: auto;
@@ -463,11 +466,13 @@ th.num, th.num-strong { text-align: right; }
     scrollbar-width: none;
     border-right: none !important;
     border-bottom: 1px solid var(--border);
-    padding: 8px 10px !important;
-    gap: 6px !important;
+    padding: 6px 8px !important;
+    gap: 5px !important;
+    box-sizing: border-box;
   }
   .app-sidebar::-webkit-scrollbar { display: none; }
-  .app-sidebar .sb-item { flex: 0 0 auto; white-space: nowrap; margin: 0 !important; }
+  .app-sidebar .sb-item { flex: 0 0 auto; white-space: nowrap; margin: 0 !important; padding: 6px 13px; font-size: 12.5px; }
+  .app-sidebar .sb-item--report { padding-top: 6px; }
   .app-sidebar .sb-item--report::before { display: none; }
   .app-sidebar .flow-indicator { display: none; }
   /* Same specificity as the base .flow-connected > .sb-item.active rule
@@ -482,13 +487,73 @@ th.num, th.num-strong { text-align: right; }
     color: #fff !important;
     transform: none !important;
   }
-  .app-main { padding: 12px; }
-  .topnav-row { padding: 0 12px !important; gap: 10px !important; }
+  .app-main { padding: 10px; }
   .topnav-date { display: none; }
-  .rpt-table-wrap { max-height: 55vh; }
+  .rpt-table-wrap { max-height: 62vh; }
+
+  /* Top bar on a phone: the logo and the user's button on one row, the section tabs on a full-width
+     row of their own under it (sideways-scrolling), instead of all three squeezed onto one line where
+     the tabs shrank to a single visible one. It scrolls away with the page, leaving the screen to the
+     page itself. */
+  .topnav { position: static !important; }
+  .topnav-row { flex-wrap: wrap; height: auto !important; padding: 6px 10px !important; gap: 6px 8px !important; }
+  .topnav-brand { gap: 7px !important; }
+  .topnav-brand img { width: 22px !important; height: 22px !important; }
+  .topnav-brand-text { font-size: 13.5px !important; white-space: nowrap; }
+  .topnav-modules { order: 3; flex: 0 0 100%; margin-left: 0 !important; padding: 2px; }
+  .topnav-modules .mode-btn { flex: 0 0 auto; white-space: nowrap; padding: 4px 10px; font-size: 11.5px; }
+  .topnav-user { padding: 2px 9px 2px 2px !important; font-size: 12px !important; gap: 6px !important; }
+  .topnav-avatar { width: 22px !important; height: 22px !important; font-size: 10px !important; }
+
+  /* Smaller controls and tighter tables, so more of a list or report fits on the screen. */
+  .btn { padding: 5px 11px; font-size: 12px; gap: 4px; }
+  .btn-sm { padding: 3px 8px; font-size: 11.5px; }
+  .btn-xs { padding: 2px 7px; font-size: 11px; }
+  .tabs { padding: 3px; }
+  .tab { padding: 5px 12px; font-size: 12px; }
+  .mode-btn { padding: 5px 11px; font-size: 12.5px; }
+  input, select, textarea { padding: 6px 9px; }
+  .head-filter input, .head-filter select { padding: 4px 6px; }
+  th { padding: 8px 9px; }
+  td { padding: 7px 9px; font-size: 12.5px; }
+  .rpt-table th, .rpt-table td { padding: 7px 9px; }
+  .rpt-table { font-size: 12.5px; }
+  .card { padding: 12px; }
+  .badge { padding: 3px 9px; }
+  .empty { padding: 2rem 1rem; }
+  .stat { padding: 10px 12px; }
+  .stat-value { font-size: 20px; }
+  .section-title { margin-bottom: 8px; padding-bottom: 6px; }
+  .app-main h1 { font-size: 18px !important; }
+  .app-main h2 { font-size: 15px !important; }
+  .app-main td .avatar { width: 36px !important; height: 36px !important; font-size: 11px !important; }
+
+  /* Registers (attendance month / date range): Department and Designation are left off, as on paper, and
+     the frozen Emp ID column narrows, so the day columns get most of the screen. */
+  .register-table .col-dept, .register-table .emp-dept, .register-table .col-desig, .register-table .emp-desig,
+  .range-table .col-dept, .range-table .emp-dept, .range-table .col-desig, .range-table .emp-desig { display: none; }
+  .register-table .fz1, .range-table .fz1, .ot-table .fz1 { width: 68px !important; min-width: 68px !important; max-width: 68px !important; padding-left: 6px !important; }
+  .register-table .fz2, .range-table .fz2, .ot-table .fz2 { left: 68px !important; min-width: 96px; max-width: 120px; white-space: normal; line-height: 1.2; }
+
+  /* Toolbars (search, sort, filters, dates, buttons) wrap group by group to the screen's width;
+     a group that does not fit on one line wraps inside itself instead of pushing the page wider
+     than the phone, and nothing in it is wider than the screen. */
+  .app-main [style*="flex-wrap"] > * { max-width: 100%; min-width: 0; flex-shrink: 1 !important; }
+  .app-main [style*="flex-wrap"] > div { flex-wrap: wrap; }
+  .app-main input:not([type=checkbox]):not([type=radio]), .app-main select { max-width: 100%; }
 }
-@media (max-width: 480px) {
-  .app-body { zoom: 0.78; }
+@media (max-width: 560px) {
+  /* Three or four fields side by side become two, so none is squeezed to a sliver. */
+  .app-main [style*="grid-template-columns: 1fr 1fr 1fr"],
+  .app-main [style*="grid-template-columns:1fr 1fr 1fr"],
+  .app-main [style*="grid-template-columns: 1.4fr 1fr 1fr"],
+  .app-main [style*="grid-template-columns:1.4fr 1fr 1fr"],
+  .app-main [style*="grid-template-columns: 2fr 110px 110px"],
+  .app-main [style*="grid-template-columns:2fr 110px 110px"],
+  .app-main [style*="grid-template-columns: 1fr 1fr 180px auto"],
+  .app-main [style*="grid-template-columns:1fr 1fr 180px auto"],
+  .app-main [style*="grid-template-columns: 180px 140px 1fr"],
+  .app-main [style*="grid-template-columns:180px 140px 1fr"] { grid-template-columns: 1fr 1fr !important; }
 }
 
 
@@ -529,29 +594,29 @@ th.num, th.num-strong { text-align: right; }
   overflow: hidden;
   background: linear-gradient(180deg, var(--brand) 0%, var(--brand-dark) 100%);
   color: #fff;
-  border-radius: 12px;
-  padding: 14px 24px;
-  margin-bottom: 1rem;
-  box-shadow: 0 4px 14px rgba(124,31,31,0.20);
+  border-radius: 10px;
+  padding: 4px 14px;
+  margin-bottom: 0.5rem;
+  box-shadow: 0 3px 10px rgba(124,31,31,0.18);
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 16px;
   min-height: 0;
   animation: heroIn 0.4s ease-out both;
 }
 .hero-greet {
-  font-size: 12px;
+  font-size: 10.5px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   opacity: 0.9;
-  margin-bottom: 10px;
+  margin-bottom: 3px;
   font-weight: 600;
 }
-.hero-cta { display: flex; gap: 10px; flex-wrap: wrap; }
+.hero-cta { display: flex; gap: 8px; flex-wrap: wrap; }
 .hero-btn {
-  padding: 9px 18px;
-  border-radius: 8px;
-  font-size: 13px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
@@ -565,12 +630,12 @@ th.num, th.num-strong { text-align: right; }
 .hero-btn-dark { background: rgba(0,0,0,0.18); color: #fff; border-color: rgba(255,255,255,0.35); }
 .hero-btn-dark:hover { background: rgba(0,0,0,0.28); transform: translateY(-1px); }
 
-.hero-mark { position: absolute; right: 28px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; z-index: 1; }
-.hero-mark-img { height: 58px; width: auto; filter: brightness(0) invert(1); }
-.hero-mark-text { color: #fff; font-family: 'Georgia', 'Times New Roman', serif; font-size: 11px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; margin-top: 2px; white-space: nowrap; }
+.hero-mark { position: absolute; right: 20px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; z-index: 1; }
+.hero-mark-img { height: 26px; width: auto; filter: brightness(0) invert(1); }
+.hero-mark-text { color: #fff; font-family: 'Georgia', 'Times New Roman', serif; font-size: 8px; font-weight: 700; letter-spacing: 0.18em; text-transform: uppercase; margin-top: 1px; white-space: nowrap; }
 
 @media (max-width: 700px) {
-  .hero { padding: 14px 18px; }
+  .hero { padding: 6px 12px; }
   .hero-mark { display: none; }
 }
 
@@ -586,6 +651,11 @@ th.num, th.num-strong { text-align: right; }
 .stat-label { font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 5px; font-weight: 600; }
 .stat-value { font-size: 26px; font-weight: 600; color: var(--text); line-height: 1; }
 .stat-value.warn { color: var(--brand); }
+/* The Profile dashboard's counts: one thin line each (label left, number right) */
+.stat-slim { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 6px 12px; }
+.stat-slim:hover { transform: none; box-shadow: none; }
+.stat-slim .stat-label { margin-bottom: 0; font-size: 10.5px; }
+.stat-slim .stat-value { font-size: 20px; }
 
 /* ---------- Animations ---------- */
 @keyframes heroIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: translateY(0); } }
@@ -977,6 +1047,12 @@ select.edit-cell:focus { border-color: var(--brand); background: var(--bg); }
    header is pinned whole (thead, not each th) so the log book's two-row header
    — Time and Meter Reading over their From/To — stays together. */
 .scroll-box { overflow: auto; -webkit-overflow-scrolling: touch; }
+/* Station books (Log Book, Cards register, Cards list): columns sized to what they hold and headings
+   that wrap, so the whole book fits the screen with no sideways scrolling. */
+.fit-book { width: 100%; font-size: 12px; }
+.fit-book th, .fit-book td { padding: 5px 6px; }
+.fit-book th { white-space: normal; line-height: 1.15; }
+.fit-book input.edit-cell, .fit-book select.edit-cell { padding: 4px 4px; }
 .scroll-box thead { position: sticky; top: 0; z-index: 3; }
 .scroll-box thead th { background: var(--bg2); }
 .scroll-box tfoot { position: sticky; bottom: 0; z-index: 3; }
@@ -1054,6 +1130,13 @@ select.edit-cell:focus { border-color: var(--brand); background: var(--bg); }
    what you can see (not after the last row), the headings stay on top, and the
    Actions column stays at the right edge, so nothing needs scrolling to reach. */
 .fit-card { max-height: calc(100vh - 235px); min-height: 160px; }
+/* A list that fits the screen width (Demand, PO, GRR): no left-right scroll — the columns share the width
+   (set per list with a <colgroup>) and long text wraps inside them. */
+.fit-card.fit-wide { width: 100%; overflow-x: hidden; }
+.fit-card.fit-wide table { width: 100%; table-layout: fixed; }
+.fit-card.fit-wide th, .fit-card.fit-wide td { white-space: normal; overflow-wrap: anywhere; padding: 7px 6px; }
+.fit-card.fit-wide thead th { line-height: 1.2; vertical-align: bottom; overflow-wrap: break-word; }
+.fit-card.fit-wide td.no-print .btn { margin-bottom: 3px; }
 .fit-card thead th { position: sticky; top: 0; z-index: 3; }
 .fit-card thead th:last-child, .fit-card tbody td:last-child.no-print { position: sticky; right: 0; z-index: 2; box-shadow: -6px 0 6px -6px rgba(0, 0, 0, 0.18); }
 .fit-card thead th:last-child { z-index: 4; }
@@ -1087,8 +1170,9 @@ select.edit-cell:focus { border-color: var(--brand); background: var(--bg); }
 
 /* Station → Vehicles → Monthly Report: a ruled sheet like the paper one,
    blank cells left open to be written in. */
-.fleet-month { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
-.fleet-month th, .fleet-month td { border-right: 1px solid var(--border2); border-bottom: 1px solid var(--border2); padding: 6px 8px; }
+.fleet-month { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; }
+.fleet-month th, .fleet-month td { border-right: 1px solid var(--border2); border-bottom: 1px solid var(--border2); padding: 4px 6px; }
+.fleet-month input.edit-cell { padding: 4px 4px; }
 .fleet-month th:first-child, .fleet-month td:first-child { border-left: 1px solid var(--border2); }
 .fleet-month thead th { border-top: 1px solid var(--border2); }
 /* The sheet scrolls inside its own box, so its sideways scrollbar is always in view; the
@@ -1099,6 +1183,11 @@ select.edit-cell:focus { border-color: var(--brand); background: var(--bg); }
 .fleet-month tbody td.reg { position: sticky; left: 0; z-index: 2; }
 .fleet-month tfoot td { position: sticky; bottom: 0; z-index: 2; }
 .fleet-month tbody tr:hover { transform: none; }
+/* Consumption: the figure to type, and the way into the card's fuel records, both inside the cell. */
+.fleet-month .cons-cell { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.cons-open, .cons-open-gap { flex: none; width: 26px; height: 26px; }
+.cons-open { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--brand); border-radius: 6px; background: #fff; color: var(--brand); font-size: 15px; font-weight: 800; line-height: 1; text-decoration: none; }
+.cons-open:hover { background: var(--brand); color: #fff; }
 .fleet-month thead th { background: var(--bg2); font-size: 11px; text-transform: uppercase; text-align: center; white-space: normal; line-height: 1.2; }
 .fleet-month td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fleet-month td.strong { font-weight: 700; }
@@ -1151,6 +1240,460 @@ select.edit-cell:focus { border-color: var(--brand); background: var(--bg); }
   .pf-2up .pf-sheet .pf-insp-title { font-size: 10px !important; }
   .pf-2up .pf-sheet .pf-remarks { font-size: 8.5px !important; margin: 0 0 2px !important; }
   .pf-remarks { font-size: 10.5pt; }
+}
+/* The yellow-orange search box and sort dropdown (components/ListControls.tsx) */
+.lc-search::placeholder { color: rgba(31, 19, 0, 0.68); font-weight: 500; }
+.lc-search:focus { outline: 2px solid #7C2D12; outline-offset: 1px; }
+.lc-sort option { color: #1a1a1a; background: #fff; font-weight: 500; }
+
+/* Every search box in the app: yellow-orange at 30% opacity with solid dark text, the same look as the shared
+   SearchBox / SortBy (components/ListControls.tsx). Picked out by placeholder, so no page has to opt in. The Store
+   is its own page in an iframe and carries the same rule in public/store/index.html. */
+:root { --search-bg: rgba(245, 158, 11, 0.3); }
+:is(input[type="search"], input[placeholder^="🔍"], input[placeholder^="Search" i], input[placeholder^="Name, employee ID"]) {
+  background-color: var(--search-bg) !important;
+  border: 1px solid #B45309 !important;
+  color: #1f1300 !important;
+  box-shadow: 0 2px 6px rgba(245, 158, 11, 0.25);
+  font-weight: 600;
+}
+:is(input[type="search"], input[placeholder^="🔍"], input[placeholder^="Search" i], input[placeholder^="Name, employee ID"])::placeholder { color: rgba(31, 19, 0, 0.68); font-weight: 500; }
+:is(input[type="search"], input[placeholder^="🔍"], input[placeholder^="Search" i], input[placeholder^="Name, employee ID"]):focus { outline: 2px solid #7C2D12; outline-offset: 1px; }
+
+/* ---------- Super Admin dashboard (app/dashboard) — the Tracker CEO dashboard look ---------- */
+.od-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; }
+.od-bar select, .od-bar input[type=date] { width: auto; flex: 0 0 auto; max-width: 170px; padding: 5px 8px; }
+.od-bar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.od-bar-row .od-bar { margin: 0; }
+.od-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; background: var(--bg); flex-shrink: 0; }
+.od-seg > button, .od-seg > a { padding: 4px 12px; font-size: 12px; font-weight: 700; border: none; background: none; color: var(--text2); cursor: pointer; text-decoration: none; }
+.od-seg > .on { background: var(--brand); color: #fff; }
+.od-bar-to, .od-bar-label { font-size: 12px; color: var(--text2); }
+.od-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.od-top .od-bar { margin: 0; }
+
+/* On a wide screen the three bands sit side by side, two tiles across in each; narrower, they stack. */
+@media (min-width: 1100px) {
+  .od-zones { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: stretch; margin-bottom: 10px; }
+  .od-zones .od-zone { margin: 0; }
+  .od-zones .od-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.od-zone { border: 1px solid; border-radius: 14px; padding: 8px 12px 12px; margin: 0 0 10px; }
+.od-zone-1 { background: #fffbe8; border-color: #fbe7a1; }
+.od-zone-2 { background: #fff6cc; border-color: #f7dc6f; }
+.od-zone-3 { background: #fdefb2; border-color: #eecb4d; }
+.od-zone-4 { background: #f5f3ff; border-color: #ddd6fe; }
+/* Procurement check: two ledgers (Demand → PO, PO → GRR) and the "Needs a look" list, side by side on a wide
+   screen. Each line is a step of the tally: sign, what it is, how many; a line with documents opens them. */
+.od-check { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px; margin-top: 6px; }
+.od-ledger { background: #fff; border: 1px solid var(--border); border-left: 4px solid #7c3aed; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; min-width: 0; }
+.od-ledger.off { border-left-color: #b91c1c; }
+.od-ledger-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 4px; }
+.od-ok { font-size: 11px; font-weight: 800; color: #15803d; background: #dcf5dc; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.od-bad { font-size: 11px; font-weight: 800; color: #b91c1c; background: #fde8e8; border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+.od-ll { display: grid; grid-template-columns: 16px 1fr auto; gap: 6px; align-items: baseline; width: 100%; text-align: left; font: inherit; font-size: 12.5px; color: var(--text); background: none; border: none; border-radius: 6px; padding: 3px 4px; }
+.od-ll.link { cursor: pointer; }
+.od-ll.link:hover { background: #f5f3ff; }
+.od-ll.link .od-ll-label { text-decoration: underline; text-decoration-color: #c4b5fd; text-underline-offset: 2px; }
+.od-ll-sign { font-weight: 800; color: var(--text2); text-align: center; }
+.od-ll-n { font-weight: 800; font-variant-numeric: tabular-nums; }
+.od-ll.zero { color: var(--text3); }
+.od-ll.zero .od-ll-n { font-weight: 600; }
+.od-ll-start { font-weight: 700; }
+.od-ll-equals { font-weight: 800; border-top: 1px solid var(--border); border-radius: 0; margin-top: 2px; padding-top: 4px; }
+.od-ll-issue .od-ll-sign { color: #b91c1c; }
+.od-ledger-foot { margin-top: auto; padding-top: 6px; font-size: 11px; color: var(--text2); line-height: 1.4; }
+.od-ledger-foot.off { color: #b91c1c; }
+.od-sec { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--text2); margin: 0 0 6px; }
+.od-sec small { font-weight: 600; text-transform: none; letter-spacing: 0; color: var(--text3); }
+
+.od-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.od-tile { --c: #475569; --t: #f8fafc; background: var(--t); border: 1px solid var(--border); border-left: 4px solid var(--c); border-radius: 9px; padding: 6px 8px; min-width: 0; display: flex; flex-direction: column; }
+.od-wide { grid-column: span 2; }
+.od-label { font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text2); }
+.od-value { font-size: 16px; font-weight: 800; color: var(--text); line-height: 1.2; overflow-wrap: anywhere; }
+.od-sub { font-size: 10px; color: var(--text2); line-height: 1.3; }
+.od-foot { margin-top: auto; padding-top: 4px; }
+.od-more { padding: 1px 6px; font-size: 10px; font-weight: 700; border: 1px solid var(--c); color: var(--c); background: var(--bg); border-radius: 6px; cursor: pointer; }
+.od-more:hover { background: var(--c); color: #fff; }
+.od-warn-text { color: #b45309; }
+.od-money    { --c: #1a1a18; --t: #f8fafc; }
+.od-purchase { --c: #0C447C; --t: #E6F1FB; }
+.od-proc     { --c: #7c3aed; --t: #f5f3ff; }
+.od-late     { --c: #f59e0b; --t: #fff8ed; }
+.od-out      { --c: #dc2626; --t: #FCEBEB; }
+.od-calm     { --c: #16a34a; --t: #dcfce7; }
+.od-cnic     { --c: #A32D2D; --t: #fdecec; }
+.od-people   { --c: #0891b2; --t: #ecfeff; }
+.od-vehicle  { --c: #2563eb; --t: #eff6ff; }
+.od-card     { --c: #eab308; --t: #fefce8; }
+
+.od-list { margin-top: 4px; font-size: 13px; }
+.od-list > div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px dashed var(--border); }
+.od-list > div:first-child { border-top: none; }
+.od-list > div > span { min-width: 0; overflow-wrap: anywhere; }
+/* Rate increases: the earlier and the new order under the product. */
+.od-rate-was { font-size: 11.5px; margin-top: 1px; }
+.od-list > div > b .od-red { white-space: nowrap; }
+.od-list > div > b { flex-shrink: 0; max-width: 55%; text-align: right; overflow-wrap: anywhere; font-weight: 700; }
+.od-list a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.od-dim { color: var(--text2); font-weight: 400; font-size: 12px; }
+.od-red { color: #b91c1c; }
+.od-amber { color: #b45309; }
+.od-note { margin-top: 8px; }
+.od-poplink { display: inline-block; margin-top: 10px; font-size: 12.5px; font-weight: 700; color: var(--brand); text-decoration: none; }
+
+.od-pop-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 3000; display: flex; align-items: flex-start; justify-content: center; padding: 40px 12px; }
+.od-pop { width: 100%; max-width: 560px; max-height: calc(100vh - 80px); display: flex; flex-direction: column; background: var(--bg); border-radius: 12px; border-top: 5px solid var(--c); box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+.od-pop-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.od-pop-x { border: none; background: none; font-size: 18px; line-height: 1; cursor: pointer; color: var(--text2); }
+.od-pop-body { overflow: auto; padding: 6px 14px 14px; }
+
+/* The expense page: categories that open to show their lines. */
+.od-section { padding: 9px 12px; margin-bottom: 10px; }
+.od-section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 6px; }
+.od-section-title { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+.od-section-sub { font-size: 11px; color: var(--text2); margin-top: 1px; }
+.od-count { font-size: 11px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); }
+.od-empty { font-size: 12.5px; color: var(--text2); padding: 6px 2px; }
+.od-cats { display: flex; flex-direction: column; gap: 5px; }
+.od-cat { border: 1px solid var(--border); border-radius: 9px; background: #fafaf6; overflow: hidden; }
+.od-cat.open { border-color: var(--brand); }
+.od-cat-head { display: block; width: 100%; text-align: left; background: none; border: none; padding: 7px 10px; cursor: pointer; color: var(--text); font: inherit; }
+.od-cat-name { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 700; }
+.od-cat-total { white-space: nowrap; }
+.od-bar-fill { height: 4px; border-radius: 3px; background: rgba(0,0,0,.06); margin: 5px 0 4px; overflow: hidden; }
+.od-bar-fill span { display: block; height: 100%; background: var(--brand); border-radius: 3px; }
+.od-cat-split { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: 11px; color: var(--text2); }
+.od-lines { display: flex; flex-direction: column; gap: 3px; padding: 0 8px 8px; max-height: 420px; overflow-y: auto; }
+.od-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 9px; border-radius: 8px; background: #fff; border: 1px solid var(--border); text-decoration: none; color: var(--text); }
+a.od-line:hover { border-color: var(--brand); }
+.od-row-main { min-width: 0; flex: 1; }
+.od-row-title { font-size: 12.5px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.od-row-meta { font-size: 11px; color: var(--text2); margin-top: 1px; overflow-wrap: anywhere; }
+.od-calc { color: #7c3aed; }
+.od-split { margin: 4px 0 8px; padding: 6px 8px; border-radius: 8px; background: #f5f3ff; font-size: 12px; line-height: 1.45; }
+.od-line-amt { font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+
+@media (max-width: 560px) {
+  .od-grid { grid-template-columns: 1fr 1fr; }
+  .od-zone { padding: 8px 8px 10px; }
+  .od-value { font-size: 18px; }
+  .od-label, .od-sub, .od-more { font-size: 11px; }
+  .od-list { font-size: 14px; }
+  .od-pop-bg { padding: 16px 8px; }
+  .od-pop { max-height: calc(100vh - 32px); }
+}
+
+/* ---------- Access Register (Admin → Access Register) — the Tracker app's grid: a row per section and
+   button, a column per role, green EDIT / amber VIEW / red HIDDEN, click a box to step it on. ---------- */
+.acc-reg-dek { color: var(--text2); font-size: 13px; max-width: 78ch; margin: 4px 0 0; }
+.acc-reg-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--text2); margin-bottom: 12px; }
+.acc-reg-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.acc-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.acc-swatch.allow { background: var(--green-bg); border: 1px solid var(--green-border); }
+.acc-swatch.partial { background: var(--amber-bg); border: 1px solid var(--amber-border); }
+.acc-swatch.deny { background: var(--red-bg); border: 1px solid var(--red-border); }
+.acc-tablewrap { overflow: auto; max-height: calc(100vh - 250px); border: 1px solid var(--border2); border-radius: var(--radius); background: var(--bg); }
+.acc-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 12.5px; }
+.acc-table thead th { position: sticky; top: 0; z-index: 3; background: var(--text); color: #fff; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; padding: 8px 6px; text-align: center; white-space: nowrap; }
+.acc-table thead th:first-child { text-align: left; padding-left: 12px; left: 0; z-index: 4; min-width: 220px; }
+.acc-table tbody th.acc-rowlabel { position: sticky; left: 0; z-index: 2; background: var(--bg2); text-align: left; font-weight: 600; font-size: 12.5px; padding: 7px 10px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border2); white-space: normal; min-width: 220px; max-width: 280px; text-transform: none; letter-spacing: 0; color: var(--text); }
+.acc-rowlabel-sub { display: block; font-weight: 400; font-size: 10.5px; color: var(--text2); margin-top: 2px; }
+.acc-btn-row th.acc-rowlabel { font-weight: 500; padding-left: 22px; }
+.acc-tag { display: inline-block; margin-right: 6px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 6px; border-radius: 8px; background: var(--brand-soft); color: var(--brand); vertical-align: 1px; }
+.acc-table td.acc-cell { text-align: center; padding: 6px 4px; border-bottom: 1px solid var(--border); border-left: 1px solid rgba(255,255,255,.6); font-weight: 700; font-size: 11.5px; min-width: 74px; user-select: none; background-image: none !important; }
+.acc-table td.acc-cell.allow { background-color: var(--green-bg); color: var(--green-text); }
+.acc-table td.acc-cell.partial { background-color: var(--amber-bg); color: var(--amber-text); }
+.acc-table td.acc-cell.deny { background-color: var(--red-bg); color: var(--red-text); }
+.acc-table td.acc-cell.editable { cursor: pointer; box-shadow: inset 0 0 0 1px rgba(0,0,0,.10); transition: filter .12s, box-shadow .12s; }
+.acc-table td.acc-cell.editable:hover { filter: brightness(.93); box-shadow: inset 0 0 0 1.5px rgba(0,0,0,.35); }
+.acc-table td.acc-cell.locked { opacity: .55; }
+.acc-table td.acc-cell.idle { opacity: .6; }
+.acc-table td.acc-cell sup { font-size: 9px; margin-left: 2px; }
+.acc-table tbody tr:hover { transform: none; box-shadow: none; }
+/* Access Register switches (as the Tracker's, 2026-11-11): each box is a sliding toggle, the coloured knob on the
+   chosen side - green Edit (or View on a report), amber View, red Hide. The table fits its box: names a fixed
+   column, the roles share what is left. */
+.acc-table.acc-table-tg { table-layout: fixed; min-width: 860px; }
+.acc-table.acc-table-tg thead th { padding: 7px 2px; font-size: 9.5px; white-space: normal; }
+.acc-table.acc-table-tg thead th:first-child { width: 210px; min-width: 0; padding-left: 10px; }
+.acc-table.acc-table-tg tbody th.acc-rowlabel { min-width: 0; max-width: none; padding: 6px 8px; }
+.acc-table td.acc-cell.acc-cell-tg { background-color: transparent; padding: 4px 3px; min-width: 0; opacity: 1; }
+.acc-table td.acc-cell.acc-cell-tg.idle { opacity: .6; }
+.acc-tg { box-sizing: border-box; position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); width: 100%; max-width: calc(var(--n) * 32px + 6px); margin: 0 auto; padding: 2px; background: #fff; border: 1px solid #d8c5c5; border-radius: 7px; box-shadow: 0 1px 3px rgba(91,33,33,.10); }
+.acc-tg::before { content: ""; position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 2px; width: calc((100% - 4px) / var(--n)); border-radius: 5px; background: var(--tg); box-shadow: 0 1px 4px rgba(0,0,0,.22); transform: translateX(calc(100% * var(--i))); transition: transform .34s cubic-bezier(.34,1.2,.64,1), background-color .25s ease; }
+.acc-tg-allow { --tg: #16a34a; }
+.acc-tg-partial { --tg: #d97706; }
+.acc-tg-deny { --tg: #b91c1c; }
+.acc-tg button { position: relative; z-index: 1; min-width: 0; margin: 0; padding: 3px 0; background: transparent !important; border: 0 !important; box-shadow: none !important; font-size: 9.5px; font-weight: 800; letter-spacing: 0; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: clip; cursor: pointer; transition: color .2s ease; }
+.acc-tg button:not(.is-on):hover { color: var(--text); }
+.acc-tg button.is-on { color: #fff; cursor: default; }
+.acc-tg.is-locked { opacity: .5; }
+.acc-tg.is-locked button { cursor: not-allowed; }
+.acc-idle-mark { display: block; margin-top: 2px; font-size: 9px; font-weight: 700; color: var(--amber-text); }
+.acc-swatch.acc-swatch-tg.allow { background: #16a34a; border-color: #16a34a; }
+.acc-swatch.acc-swatch-tg.partial { background: #d97706; border-color: #d97706; }
+.acc-swatch.acc-swatch-tg.deny { background: #b91c1c; border-color: #b91c1c; }
+@media (max-width: 1150px) {
+  .acc-table.acc-table-tg thead th:first-child { width: 160px; }
+  .acc-table.acc-table-tg tbody th.acc-rowlabel { font-size: 11px; }
+  .acc-table td.acc-cell.acc-cell-tg { padding: 4px 2px; }
+  .acc-tg button { font-size: 8.5px; }
+}
+@media (prefers-reduced-motion: reduce) { .acc-tg::before { transition: none; } }
+.acc-del { margin-left: 6px; border: none; background: rgba(255,255,255,.18); color: #fff; border-radius: 4px; font-size: 10px; padding: 0 5px; cursor: pointer; }
+.acc-del:hover { background: #b91c1c; }
+.acc-foot { margin-top: 10px; font-size: 11.5px; color: var(--text3); }
+.acc-toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 100; background: #111; color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 600; box-shadow: 0 6px 20px rgba(0,0,0,.25); max-width: 92vw; }
+@media (max-width: 860px) {
+  .acc-tablewrap { max-height: 70vh; }
+  .acc-table thead th:first-child, .acc-table tbody th.acc-rowlabel { min-width: 150px; max-width: 170px; }
+  .acc-table td.acc-cell { min-width: 62px; font-size: 10.5px; }
+}
+
+/* Supplier Directory, By product: a product with several POs from a supplier — opens the list of them. */
+.sd-pos-btn { margin-left: 6px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--brand); font-size: 11px; font-weight: 700; line-height: 1.7; cursor: pointer; white-space: nowrap; }
+.sd-pos-btn:hover { border-color: var(--brand); }
+
+/* ---------- Column filters (components/ColumnFilter.tsx) ----------
+   The Tracker Sale Report's green ▼ beside a heading: always green so a column reads as filterable,
+   darker and bolder while its filter is on. Chips above the table list every filter that's on. */
+.cf-btn { background: none; border: none; cursor: pointer; padding: 0 0 0 3px; margin: 0; font-size: 11px; line-height: 1; vertical-align: middle; color: #22c55e; font-weight: 700; box-shadow: none; }
+.cf-btn:hover { color: #15803d; }
+.cf-btn.on { color: #166534; font-size: 13px; font-weight: 900; }
+.cf-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 8px; }
+.cf-chips-label { font-size: 11px; color: var(--text2); text-transform: uppercase; letter-spacing: .04em; font-weight: 700; }
+.cf-chip { display: inline-flex; align-items: center; gap: 2px; background: #dcfce7; color: #166534; border: 1px solid #86efac; border-radius: 999px; padding: 1px 3px 1px 10px; font-size: 12px; font-weight: 600; max-width: 100%; }
+.cf-chip-text { background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+.cf-chip-x { background: none; border: none; color: #166534; font-size: 15px; font-weight: 800; line-height: 1; cursor: pointer; padding: 0 5px; border-radius: 999px; }
+.cf-chip-x:hover { background: #bbf7d0; }
+.cf-pop-bg { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: flex-start; justify-content: center; padding: 70px 16px 16px; z-index: 80; }
+.cf-pop { background: var(--bg); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.25); width: min(420px, 100%); max-height: calc(100vh - 100px); display: flex; flex-direction: column; padding: 16px; text-transform: none; letter-spacing: 0; font-weight: 400; text-align: left; white-space: normal; }
+.cf-pop-title { font-size: 16px; font-weight: 800; margin: 0 0 10px; color: var(--text); }
+.cf-input { width: 100%; padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; box-sizing: border-box; }
+.cf-list { margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 6px; overflow-y: auto; max-height: 48vh; }
+.cf-opt { display: flex; align-items: center; gap: 8px; padding: 5px 6px; font-size: 13px; border-radius: 5px; cursor: pointer; color: var(--text); overflow-wrap: anywhere; }
+.cf-opt:hover { background: #f0fdf4; }
+.cf-opt.on { background: #bbf7d0; }
+.cf-opt input { width: auto; margin: 0; flex-shrink: 0; }
+.cf-opt-all { font-weight: 700; border-bottom: 1px solid var(--border); border-radius: 0; margin-bottom: 4px; padding-bottom: 7px; }
+.cf-hit { color: #166534; }
+.cf-picked { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.cf-picked-label { width: 100%; font-size: 11px; font-weight: 700; color: #166534; }
+.cf-more { padding: 6px 8px; font-size: 11.5px; color: var(--text2); }
+.cf-none { color: #991b1b; font-size: 12.5px; padding: 8px 2px 0; }
+.cf-empty { color: var(--text3); font-size: 12.5px; font-style: italic; padding: 8px 2px; }
+.cf-pop-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+@media print { .cf-btn, .cf-chips, .cf-pop-bg { display: none !important; } }
+/* A filter bar for a list without a heading row (Expense report): each name with its ▼. */
+.cf-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 8px; padding: 6px 10px; border: 1px dashed #86efac; border-radius: 9px; background: #f0fdf4; }
+.cf-bar-item { font-size: 12px; font-weight: 700; color: var(--text2); white-space: nowrap; }
+
+/* GRR invoice reminder: the WhatsApp button on an invoice-pending GRR; it blinks on a reminder day. */
+.wa-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border-radius: 999px; border: 1px solid #25D366; background: #fff; color: #128C7E; cursor: pointer; }
+.wa-btn:hover { background: #25D366; color: #fff; }
+.wa-btn.wa-blink { background: #25D366; color: #fff; animation: wa-blink 1s ease-in-out infinite; }
+@keyframes wa-blink { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(37,211,102,0.6); } 50% { opacity: 0.35; box-shadow: 0 0 0 5px rgba(37,211,102,0); } }
+@media (prefers-reduced-motion: reduce) { .wa-btn.wa-blink { animation: none; outline: 2px solid #25D366; outline-offset: 2px; } }
+
+/* =====================================================================
+   Screens of every size
+   ---------------------------------------------------------------------
+   Desktop  ≥ 1280px  the full layout.
+   Laptop / tablet landscape  861–1279px: a narrower sub-nav column, the top bar drops the date and shortens the
+            name so every section tab fits, and wide tables scroll sideways instead of squeezing their cells.
+   Phone / tablet portrait  ≤ 860px: the ☰ menu replaces the section tabs, sub-tabs are a chip strip, and
+            list tables marked .m-cards become cards (≤ 640px).
+   ===================================================================== */
+
+/* ---------- The ☰ phone menu (components/MobileNav.tsx) ---------- */
+.topnav-menu-btn { display: none; }
+@media (max-width: 860px) {
+  .topnav-menu-btn {
+    display: inline-flex; flex-direction: column; justify-content: center; gap: 4px;
+    width: 38px; height: 38px; padding: 0 9px; margin-left: -4px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--bg); cursor: pointer;
+  }
+  .topnav-menu-btn span { display: block; height: 2px; border-radius: 2px; background: var(--text); }
+  .topnav .topnav-modules { display: none !important; }
+  .topnav-row { flex-wrap: nowrap !important; min-height: 52px; }
+}
+.mnav-root { position: fixed; inset: 0; z-index: 200; }
+.mnav-backdrop { position: absolute; inset: 0; background: rgba(20,10,10,0.42); animation: mnavFade .18s ease-out; }
+.mnav-panel {
+  position: absolute; top: 0; bottom: 0; left: 0; width: min(86vw, 330px);
+  background: var(--bg); display: flex; flex-direction: column;
+  box-shadow: 6px 0 28px rgba(0,0,0,0.18); animation: mnavIn .22s cubic-bezier(.2,.8,.2,1);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.mnav-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 12px 16px; border-bottom: 1px solid var(--border); }
+.mnav-close { margin-left: auto; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border); background: var(--bg2); font-size: 14px; cursor: pointer; color: var(--text); }
+.mnav-list { flex: 1; overflow-y: auto; padding: 8px 10px 16px; -webkit-overflow-scrolling: touch; }
+.mnav-group + .mnav-group { margin-top: 2px; }
+.mnav-mod {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  padding: 12px 12px; border: none; background: transparent; border-radius: 10px;
+  font: inherit; font-size: 15px; font-weight: 600; color: var(--text); text-decoration: none; cursor: pointer; text-align: left;
+}
+.mnav-group.active > .mnav-mod { color: var(--brand); background: var(--brand-soft); }
+.mnav-chev { font-size: 12px; color: var(--text3); }
+.mnav-subs { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 8px 12px; margin-left: 12px; border-left: 2px solid var(--border); }
+.mnav-sub { padding: 10px 12px; border-radius: 9px; font-size: 14px; font-weight: 500; color: var(--text); text-decoration: none; }
+.mnav-sub--report { color: var(--brand); font-weight: 600; }
+.mnav-sub.active { background: linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%); color: #fff; font-weight: 700; }
+.mnav-foot { border-top: 1px solid var(--border); padding: 12px 16px; font-size: 13px; }
+@keyframes mnavIn { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes mnavFade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mnav-panel, .mnav-backdrop { animation: none; } }
+@media print { .mnav-root, .topnav-menu-btn { display: none !important; } }
+
+/* ---------- Laptop / tablet landscape ---------- */
+@media (min-width: 861px) and (max-width: 1279px) {
+  .app-sidebar { width: 176px !important; min-width: 176px !important; padding: 12px 8px !important; }
+  .app-sidebar .sb-item { padding: 9px 12px; font-size: 12.5px; }
+  .app-main { padding: 1.1rem; }
+  .topnav-row { padding: 0 1rem !important; gap: 10px !important; }
+  .topnav-date { display: none; }
+  .topnav-brand-text { white-space: nowrap; }
+  .topnav-modules { margin-left: 0.25rem !important; min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+  .topnav-modules::-webkit-scrollbar { display: none; }
+  .topnav-modules .mode-btn { flex: 0 0 auto; white-space: nowrap; padding: 6px 11px; font-size: 12.5px; }
+  /* Status pills and dates keep to one line; the table scrolls sideways rather than squeezing them letter by letter. */
+  .app-main td .badge, .app-main td [class*="pill"], .app-main td [class*="status"] { white-space: nowrap; }
+}
+@media (min-width: 861px) and (max-width: 1100px) {
+  .topnav-brand-text { display: none; }
+}
+
+/* ---------- Phones: touch-friendly ---------- */
+@media (max-width: 860px) {
+  /* Shown only on a phone / only on a computer. */
+  .m-hide-phone { display: none !important; }
+  /* The sidebar's extra box (the register's code legend) is shown in the page instead - see .m-only. */
+  .app-sidebar #sidebar-slot { display: none; }
+  /* Tap targets of at least ~36px, and inputs at 16px so the phone does not zoom in when one is tapped. */
+  .btn { min-height: 34px; }
+  input:not([type=checkbox]):not([type=radio]):not([type=range]), select, textarea { font-size: 16px; min-height: 38px; }
+  .app-sidebar .sb-item { padding: 8px 14px; font-size: 13px; }
+}
+.m-only { display: none; }
+@media (max-width: 860px) { .m-only { display: block; } }
+
+/* ---------- Card tables (components/ResponsiveTables.tsx) ----------
+   A table marked .m-cards becomes a list of cards on a phone. Hints a page can put on its cells:
+   .m-title  the card's heading (default: the first cell; on the table, .mt-N makes it column N)
+   .m-key    the number that matters, shown large
+   .m-hide   left off the phone card                           .m-full   takes the card's whole width
+   .m-actions buttons, laid along the bottom of the card. */
+@media (max-width: 640px) {
+  table.m-cards { min-width: 0 !important; width: 100% !important; background: transparent !important; border: 0 !important; font-size: 13px; }
+  table.m-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  table.m-cards, table.m-cards tbody, table.m-cards tfoot { display: block; }
+  table.m-cards tr {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+    padding: 12px 14px; margin: 0 0 10px; box-shadow: var(--shadow-sm);
+    transform: none !important; position: relative;
+  }
+  table.m-cards tr:hover { transform: none !important; }
+  table.m-cards td {
+    display: flex; flex-direction: column; gap: 2px; min-width: 0;
+    padding: 0 !important; border: 0 !important; background: transparent !important;
+    white-space: normal !important; text-align: left !important; font-size: 13px;
+    position: static !important; max-width: none !important; width: auto !important; word-break: break-word;
+  }
+  table.m-cards td::before {
+    content: attr(data-label); font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em;
+    text-transform: uppercase; color: var(--text3); line-height: 1.2;
+  }
+  table.m-cards td[data-label=""]::before, table.m-cards td:not([data-label])::before { display: none; }
+  table.m-cards td:empty { display: none; }
+  /* Heading: the cell marked .m-title, else the first one. */
+  table.m-cards tr > td.m-title,
+  table.m-cards:not(.mt-2):not(.mt-3):not(.mt-4):not(.mt-5):not(.mt-6) tr:not(:has(> td.m-title)) > td:first-child,
+  table.m-cards.mt-2 tr:not(:has(> td.m-title)) > td:nth-child(2), table.m-cards.mt-3 tr:not(:has(> td.m-title)) > td:nth-child(3),
+  table.m-cards.mt-4 tr:not(:has(> td.m-title)) > td:nth-child(4), table.m-cards.mt-5 tr:not(:has(> td.m-title)) > td:nth-child(5),
+  table.m-cards.mt-6 tr:not(:has(> td.m-title)) > td:nth-child(6) {
+    grid-column: 1 / -1; order: -2; font-size: 15px; font-weight: 700; color: var(--text);
+    padding-bottom: 8px !important; border-bottom: 1px solid var(--border) !important;
+  }
+  table.m-cards tr > td.m-title::before,
+  table.m-cards:not(.mt-2):not(.mt-3):not(.mt-4):not(.mt-5):not(.mt-6) tr:not(:has(> td.m-title)) > td:first-child::before,
+  table.m-cards.mt-2 tr:not(:has(> td.m-title)) > td:nth-child(2)::before, table.m-cards.mt-3 tr:not(:has(> td.m-title)) > td:nth-child(3)::before,
+  table.m-cards.mt-4 tr:not(:has(> td.m-title)) > td:nth-child(4)::before, table.m-cards.mt-5 tr:not(:has(> td.m-title)) > td:nth-child(5)::before,
+  table.m-cards.mt-6 tr:not(:has(> td.m-title)) > td:nth-child(6)::before { display: none; }
+  table.m-cards td.m-key { order: -1; font-size: 17px; font-weight: 800; color: var(--brand); }
+  table.m-cards td.m-full { grid-column: 1 / -1; }
+  table.m-cards td.m-hide { display: none !important; }
+  table.m-cards td.m-actions, table.m-cards td:last-child:has(> .btn, > a.btn, > button), table.m-cards td.no-print:last-child {
+    grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 6px; justify-content: flex-end;
+    padding-top: 8px !important; border-top: 1px dashed var(--border) !important;
+  }
+  table.m-cards td.m-actions::before, table.m-cards td:last-child:has(> .btn, > a.btn, > button)::before, table.m-cards td.no-print:last-child::before { display: none; }
+  /* Sticky or right-pinned action columns are ordinary on a card. */
+  table.m-cards td.no-print:last-child > * { position: static !important; }
+  /* Number cells read left on a card, still with even-width digits. */
+  table.m-cards td.num, table.m-cards td.num-strong { font-variant-numeric: tabular-nums; }
+  /* A row that is one wide cell (no records, a group heading) stays one block. */
+  table.m-cards tr[data-mspan] { display: block; padding: 10px 12px; }
+  table.m-cards tr[data-mspan] > td { font-size: 13px !important; font-weight: 400 !important; border: 0 !important; padding: 6px 0 !important; text-align: center !important; color: var(--text3); }
+  table.m-cards tr[data-mspan] > td::before { display: none; }
+  /* The totals row is a dark summary card that stays on screen at the bottom while the list scrolls. */
+  table.m-cards tr.rpt-total-row, table.m-cards tfoot tr {
+    position: sticky !important; bottom: 8px; z-index: 5;
+    background: var(--text) !important; color: #fff; border-color: var(--text);
+    box-shadow: 0 6px 20px rgba(0,0,0,0.22);
+  }
+  table.m-cards tr.rpt-total-row td, table.m-cards tfoot td { color: #fff !important; background: transparent !important; }
+  table.m-cards tr.rpt-total-row td::before, table.m-cards tfoot td::before { color: rgba(255,255,255,0.6); }
+  table.m-cards tr.rpt-total-row > td:first-child, table.m-cards tfoot tr > td:first-child { border-bottom-color: rgba(255,255,255,0.2) !important; }
+  /* The box a card table sits in drops its own border, scrolling and height cap: the cards are the boxes now. */
+  .card:has(> table.m-cards), .card:has(> div > table.m-cards), .rpt-table-wrap:has(> table.m-cards),
+  div:has(> table.m-cards) {
+    background: transparent !important; border: 0 !important; box-shadow: none !important;
+    overflow: visible !important; max-height: none !important; padding: 0 !important; width: auto !important;
+  }
+}
+
+/* ---------- Phone toolbars: full-width search, filters folded behind one button (PhoneFilters in ListControls) ---------- */
+.phf, .phf-body { display: contents; }
+.phf-toggle { display: none; }
+@media (max-width: 860px) {
+  .app-main .lc-searchbox { flex: 1 1 220px !important; width: auto !important; min-width: 0; }
+  .app-main div:has(> .lc-searchbox) { flex: 1 1 100% !important; }
+  .app-main .lc-sort { flex: 1 1 auto; min-width: 0 !important; }
+  .phf { display: block; flex: 1 1 100%; width: 100%; }
+  .phf-toggle {
+    display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px;
+    border: 1px solid var(--border2); border-radius: 999px; background: var(--bg);
+    font: inherit; font-size: 13.5px; font-weight: 600; color: var(--text); cursor: pointer;
+  }
+  .phf.open .phf-toggle { background: var(--text); color: #fff; border-color: var(--text); }
+  .phf-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--brand); color: #fff; font-size: 11.5px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+  .phf-chev { font-size: 11px; opacity: .7; }
+  .phf-body { display: none; }
+  .phf.open .phf-body {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; padding: 12px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-md);
+  }
+  .phf.open .phf-body > * { flex: 1 1 140px; max-width: 100%; }
+  .phf.open .phf-body select, .phf.open .phf-body input:not([type=checkbox]):not([type=radio]) { width: 100% !important; }
+}
+
+/* A row of filter pills (status tabs) is one sideways-scrolling strip on a phone, not three wrapped rows. */
+@media (max-width: 860px) {
+  .m-chip-scroll { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px; margin-left: -10px; margin-right: -10px; padding-left: 10px; padding-right: 10px; }
+  .m-chip-scroll::-webkit-scrollbar { display: none; }
+  .app-main .m-chip-scroll > * { flex: 0 0 auto !important; white-space: nowrap; max-width: none; }
+}
+.reg-legend-phone { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; margin-bottom: 10px; }
+.reg-legend-phone summary { font-weight: 700; font-size: 13px; cursor: pointer; color: var(--text); }
+/* Segmented status tabs (All / Pending / Received…) scroll sideways on a phone instead of wrapping into a blob. */
+@media (max-width: 860px) {
+  .app-main .tabs { display: flex; flex-wrap: nowrap !important; max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .app-main .tabs::-webkit-scrollbar { display: none; }
+  .app-main .tabs > .tab { flex: 0 0 auto; white-space: nowrap; }
 }
 
 /* ---------- Test copy of the ERP (html[data-env="test"], see lib/appEnv.ts) ----------

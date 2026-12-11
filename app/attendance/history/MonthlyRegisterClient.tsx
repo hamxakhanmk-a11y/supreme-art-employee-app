@@ -1,9 +1,14 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { usePageState } from "@/lib/usePageState";
+import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
+import SidebarSlot from "@/components/SidebarSlot";
 import { downloadRegisterXlsx } from "@/lib/xlsx";
 import PrintHeader from "@/components/PrintHeader";
 import PrintLandscape, { printLandscape } from "@/components/PrintLandscape";
+import { SearchBox, SortBy } from "@/components/ListControls";
+import { empMatches } from "@/lib/listTools";
 import { lateMinutes, formatLate, sortEmployees, SORT_OPTIONS, type SortKey, workedMinutesForDay, overtimeMinutes, countsTowardYield, formatHoursHM, workStatus, workPercent, formatPercent, type WorkStatus, DAILY_EXPECTED_MINUTES } from "@/lib/attendance";
 
 type Emp = {
@@ -31,7 +36,11 @@ const CODE = {
   leave:      { code: "L",  marker: "",  color: "#D97706", bg: "#fdebd0" },
   "half-day": { code: "P",  marker: "½", color: "#15803D", bg: "#dcf5dc" },
   holiday:    { code: "H",  marker: "",  color: "#0E7490", bg: "#cffafe" },
+  // Days off marked through /api/attendance/bulk-off with status "week-off" (counted as week-offs on salary slips).
+  "week-off": { code: "W",  marker: "",  color: "#475569", bg: "#e2e8f0" },
 } as const;
+// A status this register has no code for still shows (as its first letter) instead of breaking the whole page.
+const codeFor = (c: string) => CODE[c as Code] ?? { code: c.slice(0, 1).toUpperCase(), marker: "", color: "#475569", bg: "#f1f5f9" };
 
 type Code = keyof typeof CODE;
 
@@ -59,14 +68,15 @@ export default function MonthlyRegisterClient({
     return m;
   }, [records]);
 
-  const [sort, setSort] = useState<SortKey>("id");
+  const [sort, setSort] = usePageState<SortKey>("sort", "id");
+  const [query, setQuery] = usePageState("q", "");
 
   // Show active employees, plus anyone who has attendance this month even if
   // they've since exited — so a mid-month leaver's record still appears.
   const empIdsWithRecords = useMemo(() => new Set(records.map(r => r.employeeId)), [records]);
   const activeEmps = useMemo(
-    () => sortEmployees(employees.filter(e => e.status === "active" || empIdsWithRecords.has(e.id)), sort),
-    [employees, sort, empIdsWithRecords]
+    () => sortEmployees(employees.filter(e => (e.status === "active" || empIdsWithRecords.has(e.id)) && empMatches(query, e)), sort),
+    [employees, sort, empIdsWithRecords, query]
   );
 
   // Live "time required": only counts calendar days that have actually been
@@ -145,7 +155,7 @@ export default function MonthlyRegisterClient({
         const late = lateFor(e, i + 1);
         const lv = leavesFor(e, i + 1);
         if (!c) return "";
-        const v = CODE[c as Code];
+        const v = codeFor(c);
         let code = v.marker ? `${v.code}${v.marker}` : v.code;
         if (late > 0) code += ` (Late ${formatLate(late)})`;
         if (lv.official > 0) code += ` (OL ${formatHoursHM(lv.official)})`;
@@ -195,9 +205,12 @@ export default function MonthlyRegisterClient({
           years={years}
           sort={sort}
           onSortChange={setSort}
+          query={query}
+          onQueryChange={setQuery}
         />
       ) : (
         <div className="no-print" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
+          <Link href="/attendance" className="btn btn-primary btn-sm">＋ Mark Today</Link>
           <button onClick={() => changeMonth(-1)} className="btn btn-sm">‹ Prev</button>
           <select value={month} onChange={e => setMonth(parseInt(e.target.value))} style={{ width: 140 }}>
             {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
@@ -207,14 +220,30 @@ export default function MonthlyRegisterClient({
           </select>
           <button onClick={() => changeMonth(1)} className="btn btn-sm">Next ›</button>
           <div style={{ flex: 1 }} />
-          <SortSelect value={sort} onChange={setSort} />
-          <button onClick={printLandscape} className="btn btn-print">🖨 Print Register</button>
-          <button onClick={exportXlsx} className="btn btn-primary">⬇ Excel</button>
+          <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+            <SearchBox value={query} onChange={setQuery} placeholder="🔍  Search employee…" />
+            <SortSelect value={sort} onChange={setSort} />
+          </div>
+          <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+            <button onClick={printLandscape} className="btn btn-print">🖨 Print</button>
+            <button onClick={exportXlsx} className="btn btn-primary">⬇ Excel</button>
+          </div>
         </div>
       )}
 
-      {/* Codes legend */}
-      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginBottom: 12, fontSize: 12, color: "var(--text2)" }}>
+      {/* Codes legend: on paper here, on screen in the sidebar under the sub-tabs */}
+      <SideLegendBox>
+        <LegendChip code="P"  label="Present"  c="#15803D" />
+        <LegendChip code="A"  label="Absent"   c="#DC2626" />
+        <LegendChip code="L"  label="Leave"    c="#D97706" />
+        <LegendChip code="H"  label="Holiday"  c="#0E7490" />
+        <LegendChip code="P" marker="½" label="Half-day (present)" c="#15803D" />
+        <LegendChip code="P" marker="15m" label="Late arrival (shows minutes/hours late)" c="#15803D" />
+        <LegendChip code="OL" label="Official hourly leave (excused, not deducted)" c="#0E7490" />
+        <LegendChip code="PL" label="Personal hourly leave (deducted like lateness, included in Late Time)" c="#9333EA" />
+        <YieldNote />
+      </SideLegendBox>
+      <div className="print-only"><div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginBottom: 12, fontSize: 12, color: "var(--text2)" }}>
         <strong style={{ color: "var(--text)" }}>Codes:</strong>
         <LegendChip code="P"  label="Present"  c="#15803D" />
         <LegendChip code="A"  label="Absent"   c="#DC2626" />
@@ -228,7 +257,7 @@ export default function MonthlyRegisterClient({
           <StatusBadge status="ok" percent={97} /> / <StatusBadge status="not-ok" percent={80} />
           <span>= live yield: total worked hours ÷ total required hours for days marked so far × 100 (8:10–16:45, 1h break, minus lateness &amp; personal leave, plus overtime after 16:45 — can exceed 100%)</span>
         </span>
-      </div>
+      </div></div>
 
       {/* Live time-required summary */}
       <RequiredHoursPanel
@@ -292,7 +321,7 @@ export default function MonthlyRegisterClient({
                     const late = lateFor(emp, day);
                     const lv = leavesFor(emp, day);
                     if (!c) return <td key={day} className={`day-c ${isSunday(day) ? "day-sun-c" : ""}`} />;
-                    const v = CODE[c as Code];
+                    const v = codeFor(c);
                     let title = c.replace("-", " ");
                     if (late > 0) title += ` — late ${formatLate(late)}`;
                     if (lv.official > 0) title += ` — official leave ${formatHoursHM(lv.official)}`;
@@ -430,7 +459,7 @@ function fmt(n: number) {
 }
 
 export function RangeToolbar({
-  pathname, from, to, onPrint, onExport, years, sort, onSortChange,
+  pathname, from, to, onPrint, onExport, years, sort, onSortChange, query, onQueryChange,
 }: {
   pathname: string;
   from: string; to: string;
@@ -439,6 +468,8 @@ export function RangeToolbar({
   years: number[];
   sort?: SortKey;
   onSortChange?: (s: SortKey) => void;
+  query?: string;
+  onQueryChange?: (q: string) => void;
 }) {
   const router = useRouter();
   const [fy, fm] = from.split("-").map(Number);
@@ -463,45 +494,72 @@ export function RangeToolbar({
   };
 
   return (
-    <div className="no-print" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
-      <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text2)", letterSpacing: 0.4 }}>FROM</span>
-      <select value={fm} onChange={e => setFromMonth(parseInt(e.target.value))} style={{ width: 130 }}>
+    <div className="no-print" style={{ marginBottom: 12 }}>
+    <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 8 }}>
+      <Link href="/attendance" className="btn btn-primary">＋ Mark Today</Link>
+      <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text2)", letterSpacing: 0.4, marginLeft: 6 }}>FROM</span>
+      <select value={fm} onChange={e => setFromMonth(parseInt(e.target.value))} style={{ width: 112 }}>
         {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
       </select>
-      <select value={fy} onChange={e => setFromYear(parseInt(e.target.value))} style={{ width: 90 }}>
+      <select value={fy} onChange={e => setFromYear(parseInt(e.target.value))} style={{ width: 78 }}>
         {years.map(y => <option key={y} value={y}>{y}</option>)}
       </select>
       <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text2)", letterSpacing: 0.4 }}>TO</span>
-      <select value={tm} onChange={e => setToMonth(parseInt(e.target.value))} style={{ width: 130 }}>
+      <select value={tm} onChange={e => setToMonth(parseInt(e.target.value))} style={{ width: 112 }}>
         {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
       </select>
-      <select value={ty} onChange={e => setToYear(parseInt(e.target.value))} style={{ width: 90 }}>
+      <select value={ty} onChange={e => setToYear(parseInt(e.target.value))} style={{ width: 78 }}>
         {years.map(y => <option key={y} value={y}>{y}</option>)}
       </select>
-      <div style={{ display: "flex", gap: 4, marginLeft: 6 }}>
+      <div style={{ display: "flex", gap: 4, marginLeft: 2 }}>
         <button onClick={() => presetSingleMonth(fy, fm)} className="btn btn-sm" title="Current month only">This month</button>
         <button onClick={presetYTD} className="btn btn-sm" title="January through current month">YTD</button>
         <button onClick={() => presetYear(fy)} className="btn btn-sm" title="Full calendar year">Full year</button>
       </div>
       <div style={{ flex: 1 }} />
+      <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+        <button onClick={onPrint} className="btn btn-print">🖨 Print</button>
+        <button onClick={onExport} className="btn btn-primary">⬇ Excel</button>
+      </div>
+    </div>
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      {onQueryChange && <SearchBox value={query ?? ""} onChange={onQueryChange} placeholder="🔍  Search employee…" width={230} />}
       {sort && onSortChange && <SortSelect value={sort} onChange={onSortChange} />}
-      <button onClick={onPrint} className="btn btn-print">🖨 Print Register</button>
-      <button onClick={onExport} className="btn btn-primary">⬇ Excel</button>
+    </div>
     </div>
   );
 }
 
-export function SortSelect({ value, onChange }: { value: SortKey; onChange: (s: SortKey) => void }) {
+// The code legend in the sidebar, one code to a line. On a phone the sidebar is a strip of tabs with no room for
+// it, so there it is a fold-out "Codes" box in the page instead.
+export function SideLegendBox({ children }: { children: React.ReactNode }) {
   return (
-    <select
-      value={value}
-      onChange={e => onChange(e.target.value as SortKey)}
-      title="Sort employees by"
-      style={{ width: 150 }}
-    >
-      {SORT_OPTIONS.map(o => <option key={o.value} value={o.value}>Sort: {o.label}</option>)}
-    </select>
+    <>
+    <details className="m-only no-print reg-legend-phone">
+      <summary>What the codes mean</summary>
+      <div style={{ display: "flex", flexDirection: "column", gap: 8, fontSize: 12, color: "var(--text2)", paddingTop: 8 }}>{children}</div>
+    </details>
+    <SidebarSlot>
+      <div style={{ borderTop: "1px dashed var(--border)", margin: "14px 14px 0", paddingTop: 12, display: "flex", flexDirection: "column", gap: 8, fontSize: 11, color: "var(--text2)" }}>
+        <strong style={{ color: "var(--text)", fontSize: 11.5, letterSpacing: 0.6 }}>CODES</strong>
+        {children}
+      </div>
+    </SidebarSlot>
+    </>
   );
+}
+
+export function YieldNote() {
+  return (
+    <span style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+      <span><StatusBadge status="ok" percent={97} /> / <StatusBadge status="not-ok" percent={80} /></span>
+      <span style={{ fontSize: 10.5, lineHeight: 1.4 }}>= live yield: total worked hours ÷ total required hours for days marked so far × 100 (8:10–16:45, 1h break, minus lateness &amp; personal leave, plus overtime after 16:45 — can exceed 100%)</span>
+    </span>
+  );
+}
+
+export function SortSelect({ value, onChange }: { value: SortKey; onChange: (s: SortKey) => void }) {
+  return <SortBy options={SORT_OPTIONS} value={value} onChange={onChange} minWidth={150} />;
 }
 
 // Live "time required" summary — required hours only count days marked so far

@@ -3,9 +3,12 @@ import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useState, useMemo } from "react";
+import { usePageState } from "@/lib/usePageState";
 import EmployeesToolbar from "./EmployeesToolbar";
 import PrintHeader from "@/components/PrintHeader";
 import { useCanEdit } from "@/components/MeProvider";
+import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
+import { cmpText } from "@/lib/listTools";
 import type { employees } from "@/lib/schema";
 
 // Full DB row (every column) plus the one computed field — the table itself
@@ -19,12 +22,37 @@ const statusLabel = (s: string) => (s === "resigned" ? "Exited" : s);
 
 type StatusFilter = "active" | "exited" | "all";
 
-export default function EmployeesList({ rows }: { rows: Row[] }) {
+type EmpSort = "newest" | "oldest" | "name" | "nameDesc" | "id" | "department" | "designation" | "joined";
+const EMP_SORT_OPTIONS: SortOption<EmpSort>[] = [
+  { value: "newest", label: "Latest added" },
+  { value: "oldest", label: "Oldest added" },
+  { value: "name", label: "Name (A–Z)" },
+  { value: "nameDesc", label: "Name (Z–A)" },
+  { value: "id", label: "Employee ID" },
+  { value: "department", label: "Department" },
+  { value: "designation", label: "Designation" },
+  { value: "joined", label: "Joining date (newest)" },
+];
+const timeOf = (d: unknown) => (d ? new Date(d as string).getTime() || 0 : 0);
+const fullName = (e: Row) => `${e.firstName} ${e.lastName}`;
+const EMP_SORTS: Record<EmpSort, (a: Row, b: Row) => number> = {
+  newest: (a, b) => timeOf(b.createdAt) - timeOf(a.createdAt),
+  oldest: (a, b) => timeOf(a.createdAt) - timeOf(b.createdAt),
+  name: (a, b) => cmpText(fullName(a), fullName(b)),
+  nameDesc: (a, b) => cmpText(fullName(b), fullName(a)),
+  id: (a, b) => cmpText(a.employeeId, b.employeeId),
+  department: (a, b) => cmpText(a.department, b.department) || cmpText(fullName(a), fullName(b)),
+  designation: (a, b) => cmpText(a.designation, b.designation) || cmpText(fullName(a), fullName(b)),
+  joined: (a, b) => timeOf(b.joiningDate) - timeOf(a.joiningDate),
+};
+
+export default function EmployeesList({ rows, hide = {} }: { rows: Row[]; hide?: { salary?: boolean; banking?: boolean } }) {
   const router = useRouter();
   const canEdit = useCanEdit("employees");
   const today = new Date().toISOString().slice(0, 10);
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
+  const [query, setQuery] = usePageState("q", "");
+  const [statusFilter, setStatusFilter] = usePageState<StatusFilter>("status", "active");
+  const [sort, setSort] = usePageState<EmpSort>("sort", "newest");
   const [busyId, setBusyId] = useState<number | null>(null);
   // Exit dialog — pick the exit date (today or a past date) and a reason.
   const [exitFor, setExitFor] = useState<Row | null>(null);
@@ -33,7 +61,7 @@ export default function EmployeesList({ rows }: { rows: Row[] }) {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return rows.filter((e) => {
+    const list = rows.filter((e) => {
       if (statusFilter === "active" && e.status !== "active") return false;
       if (statusFilter === "exited" && e.status === "active") return false;
       if (!q) return true;
@@ -44,7 +72,8 @@ export default function EmployeesList({ rows }: { rows: Row[] }) {
       ];
       return fields.some((f) => f && String(f).toLowerCase().includes(q));
     });
-  }, [rows, query, statusFilter]);
+    return list.sort(EMP_SORTS[sort]);
+  }, [rows, query, statusFilter, sort]);
 
   function openExit(e: Row) {
     setExitDate(today);
@@ -79,64 +108,33 @@ export default function EmployeesList({ rows }: { rows: Row[] }) {
   return (
     <>
       <PrintHeader title="Employee Directory" subtitle={`${filtered.length} record${filtered.length !== 1 ? "s" : ""}`} />
-      <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Employees</h1>
-          <p style={{ color: "#888", marginTop: 4, fontSize: 13 }}>
-            {filtered.length} of {rows.length} record{rows.length !== 1 ? "s" : ""}
-            {query && <span style={{ marginLeft: 6, color: "var(--primary)" }}>· filtered by "{query}"</span>}
-          </p>
+      {/* One row: who is shown, search and sort, then the actions at the right. */}
+      <div className="no-print" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+          {([
+            ["active", `Active (${rows.filter(r => r.status === "active").length})`],
+            ["exited", `Exited (${rows.filter(r => r.status !== "active").length})`],
+            ["all", `All (${rows.length})`],
+          ] as [StatusFilter, string][]).map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setStatusFilter(key)}
+              style={{
+                padding: "6px 14px", fontSize: 12.5, fontWeight: 600, borderRadius: 999, cursor: "pointer",
+                border: `1px solid ${statusFilter === key ? "var(--primary)" : "var(--border)"}`,
+                background: statusFilter === key ? "var(--primary)" : "var(--bg)",
+                color: statusFilter === key ? "#fff" : "var(--text)",
+              }}
+            >{label}</button>
+          ))}
         </div>
-        <EmployeesToolbar rows={filtered} />
-      </div>
-
-      {/* Status filter */}
-      <div className="no-print" style={{ display: "flex", gap: 6, marginBottom: 10, flexWrap: "wrap" }}>
-        {([
-          ["active", `Active (${rows.filter(r => r.status === "active").length})`],
-          ["exited", `Exited (${rows.filter(r => r.status !== "active").length})`],
-          ["all", `All (${rows.length})`],
-        ] as [StatusFilter, string][]).map(([key, label]) => (
-          <button
-            key={key}
-            onClick={() => setStatusFilter(key)}
-            style={{
-              padding: "6px 14px", fontSize: 12.5, fontWeight: 600, borderRadius: 999, cursor: "pointer",
-              border: `1px solid ${statusFilter === key ? "var(--primary)" : "var(--border)"}`,
-              background: statusFilter === key ? "var(--primary)" : "var(--bg)",
-              color: statusFilter === key ? "#fff" : "var(--text)",
-            }}
-          >{label}</button>
-        ))}
-      </div>
-
-      {/* Search bar */}
-      <div className="no-print" style={{ marginBottom: 14, position: "relative" }}>
-        <input
-          type="text"
-          placeholder="🔍  Search by name, ID, CNIC, designation, department, phone, email…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          style={{ width: "100%", padding: "11px 16px", fontSize: 13 }}
-        />
-        {query && (
-          <button
-            onClick={() => setQuery("")}
-            style={{
-              position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)",
-              background: "transparent", border: "none", color: "#888", cursor: "pointer",
-              fontSize: 14, padding: 4,
-            }}
-            title="Clear search"
-          >✕</button>
-        )}
-      </div>
-
-      <div className="table-summary no-print">
-        <strong>{filtered.length}</strong> rows ·{" "}
-        <strong>{rows.filter(r => r.status === "active").length}</strong> active ·{" "}
-        <strong>{rows.filter(r => r.status === "inactive").length}</strong> inactive ·{" "}
-        <strong>{rows.filter(r => r.status === "resigned").length}</strong> exited
+        <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+          <SearchBox width={340} value={query} onChange={setQuery} placeholder="🔍  Search name, ID, CNIC, designation, department, phone…" />
+          <SortBy options={EMP_SORT_OPTIONS} value={sort} onChange={setSort} />
+        </div>
+        <div style={{ marginLeft: "auto", flexShrink: 0 }}>
+          <EmployeesToolbar rows={filtered} hide={hide} />
+        </div>
       </div>
 
       <div className="card" style={{ padding: 0, overflow: "auto", WebkitOverflowScrolling: "touch" }}>

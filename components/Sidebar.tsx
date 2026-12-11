@@ -1,9 +1,12 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { readNavMemory, type NavMemory } from "@/lib/usePageState";
 import { useMe } from "@/components/MeProvider";
-import { getSubNav, pathToModule } from "@/components/nav-config";
+import { getSubNav, pathToModule, visibleSubNav } from "@/components/nav-config";
 import { useFlowIndicator } from "@/components/useFlowIndicator";
+import { scrollActiveIntoView } from "@/components/TopNav";
 
 // The vertical sub-nav column, sitting between the top bar and the page.
 // Only renders when the current module has sub-tabs — hidden entirely on
@@ -18,30 +21,16 @@ export default function Sidebar() {
   const me = meState.user ? { ...meState.user, modules: meState.modules } : null;
   // Liquid selector that glides between the sub-nav items.
   const flowRef = useFlowIndicator<HTMLElement>("y", ".sb-item.active", pathname, [meState.modules.join(","), meState.user?.role]);
+  // A sub-tab opens with the filters it last had in the address (month, dates, tab…).
+  const [nav, setNav] = useState<NavMemory | null>(null);
+  useEffect(() => { setNav(readNavMemory()); }, [pathname]);
+  // On a phone the sub-tabs are one sideways-scrolling row: keep the open one in view.
+  useEffect(() => { scrollActiveIntoView(flowRef.current, ".sb-item.active"); }, [pathname, meState.modules.length, flowRef]);
 
   if (HIDE_ON.some(p => pathname === p || pathname.startsWith(p + "/"))) return null;
 
   const activeModule = pathToModule(pathname);
-  const canModule = (key: string) => !!me && (me.role === "superadmin" || me.modules.includes(key));
-
-  let links = getSubNav(pathname, activeModule);
-  // Same role-based filtering as the top bar
-  if (activeModule === "profile" && me && !canModule("employees")) {
-    links = links.filter(l => l.href !== "/employees");
-  }
-  if (activeModule === "procurement" && me) {
-    const stageOf: Record<string, string> = {
-      "/procurement/demand": "demand", "/procurement/po": "po",
-      "/procurement/grn": "grn",
-    };
-    links = links.filter(l => !stageOf[l.href] || canModule(stageOf[l.href]));
-  }
-  // Items that declare a `needs` module are hidden unless the role has it
-  // (e.g. the Procurement → Report link needs reports.procurement).
-  if (me) links = links.filter(l => !l.needs || canModule(l.needs));
-  // Some items (e.g. the Supplier Directory) are hidden from every role but
-  // the owner, regardless of granted module permissions.
-  links = links.filter(l => !l.superadminOnly || me?.role === "superadmin");
+  const links = visibleSubNav(getSubNav(pathname, activeModule), activeModule, me);
 
   if (links.length === 0) return null;
 
@@ -86,13 +75,15 @@ export default function Sidebar() {
         return (
           <Link
             key={link.href}
-            href={link.href}
+            href={link.href + ((!active && nav?.query[link.href]) || "")}
             className={`sb-item ${link.variant === "report" ? "sb-item--report" : ""} ${active ? "active" : ""}`}
           >
             {link.label}
           </Link>
         );
       })}
+      {/* Pages can put something here under the sub-tabs — see SidebarSlot. */}
+      <div id="sidebar-slot" />
     </aside>
   );
 }

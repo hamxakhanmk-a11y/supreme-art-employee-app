@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { sql, type SQL } from "drizzle-orm";
 import { ensureFleetSchema, lastMeterReading } from "./fleet";
+import { FUEL_DAY } from "./cardBalance";
 
 // Server-only fleet queries. Kept apart from lib/fleet.ts so the client
 // components can import the constants and the km helper there without pulling
@@ -46,6 +47,8 @@ export async function openTripForDriver(driverId: number): Promise<OpenTripInfo 
     FROM fleet_trips t
     JOIN vehicles v ON v.id = t.vehicle_id
     WHERE t.driver_id = ${driverId} AND t.in_at IS NULL
+    -- The trip they are out on now first; one being written up afterwards only if there is no other.
+    ORDER BY t.backdated, t.out_at DESC
     LIMIT 1
   `);
   const rows: any[] = (res as any).rows ?? (res as any);
@@ -286,6 +289,9 @@ export type PsoRow = {
   collectedTime: string;
   submittedDate: string | null;
   submittedTime: string;
+  /** When the record was typed into the system, Karachi time: "YYYY-MM-DD" and "HH:MM". */
+  enteredDate: string;
+  enteredTime: string;
   amount: number | null;
   litres: number | null;
   rate: number | null;
@@ -294,12 +300,12 @@ export type PsoRow = {
 };
 
 // The Cards Logbook between two dates. Normally by collection date — when the
-// card went out, as the paper register is kept. `by: "entered"` with card ids
+// card went out, as the paper register is kept. `by: "fuel"` with card ids
 // is the Monthly Report's view instead: the fills it counted for one vehicle,
-// placed by the day each was entered (see lib/fleetMonthly.ts).
-export async function psoRegister(from: string, to: string, opts: { by?: "collected" | "entered"; cardIds?: number[] } = {}): Promise<PsoRow[]> {
+// placed by each one's fuel day (FUEL_DAY in lib/cardBalance.ts).
+export async function psoRegister(from: string, to: string, opts: { by?: "collected" | "fuel"; cardIds?: number[] } = {}): Promise<PsoRow[]> {
   await ensureFleetSchema();
-  const day = opts.by === "entered" ? sql`(i.created_at AT TIME ZONE 'Asia/Karachi')::date` : sql`i.collected_date`;
+  const day = opts.by === "fuel" ? FUEL_DAY : sql`i.collected_date`;
   const cards = opts.cardIds
     ? (opts.cardIds.length ? sql`AND i.card_id IN (${sql.join(opts.cardIds.map(id => sql`${id}`), sql`, `)})` : sql`AND false`)
     : sql``;
@@ -310,6 +316,8 @@ export async function psoRegister(from: string, to: string, opts: { by?: "collec
            COALESCE(NULLIF(TRIM(e.first_name || ' ' || e.last_name), ''), NULLIF(TRIM(i.driver_name), ''), '—') AS driver,
            i.collected_date::text AS "collectedDate", COALESCE(i.collected_time, '') AS "collectedTime",
            i.submitted_date::text AS "submittedDate", COALESCE(i.submitted_time, '') AS "submittedTime",
+           to_char(i.created_at AT TIME ZONE 'Asia/Karachi', 'YYYY-MM-DD') AS "enteredDate",
+           to_char(i.created_at AT TIME ZONE 'Asia/Karachi', 'HH24:MI') AS "enteredTime",
            i.amount, i.litres, i.rate, COALESCE(i.slip_no, '') AS "slipNo",
            COALESCE(i.notes, '') AS notes
     FROM pso_card_issues i
@@ -317,7 +325,8 @@ export async function psoRegister(from: string, to: string, opts: { by?: "collec
     LEFT JOIN vehicles v ON v.id = i.vehicle_id
     LEFT JOIN employees e ON e.id = i.driver_id
     WHERE ${day} BETWEEN ${from}::date AND ${to}::date ${cards}
-    ORDER BY i.collected_date DESC, i.id DESC
+    -- Oldest first, as the paper register is written: by collection date and time, then as entered.
+    ORDER BY i.collected_date ASC, COALESCE(i.collected_time, '') ASC, i.id ASC
   `);
   const rows: any[] = (res as any).rows ?? (res as any);
   return rows.map(r => ({

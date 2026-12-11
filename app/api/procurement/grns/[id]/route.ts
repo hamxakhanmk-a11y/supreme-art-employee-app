@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { grns } from "@/lib/schema";
 import { guardWrite, getSession } from "@/lib/auth";
 import { logActivity } from "@/lib/activity";
-import { ensureProcurementTables, recomputePoStatus, cleanInspection } from "@/lib/procurement";
+import { ensureProcurementTables, recomputePoStatus, cleanInspection, docNoLabel } from "@/lib/procurement";
+import { archiveGrn } from "@/lib/procurementArchive";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
     if (!isNaN(n)) poNo = n;
   }
   // Unregistered GRRs can have their number set by hand (blank = keep current).
-  const [existing] = await db.select({ registered: grns.registered }).from(grns).where(eq(grns.id, parseInt(id)));
+  const [existing] = await db.select({ registered: grns.registered, grnNo: grns.grnNo }).from(grns).where(eq(grns.id, parseInt(id)));
   const manualNo = existing?.registered === false ? String(b.manualGrnNo ?? "").replace(/[^0-9]/g, "") : "";
   await db.update(grns).set({
     ...(manualNo !== "" ? { grnNo: parseInt(manualNo, 10) } : {}),
@@ -50,25 +51,29 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
   // Editing received quantities can change the PO's partial/received status.
   const [gRow] = await db.select({ poId: grns.poId }).from(grns).where(eq(grns.id, parseInt(id)));
   await recomputePoStatus(gRow?.poId);
-  await logActivity({ user: guard, action: "grn.update", summary: `edited GRN (id ${id})` });
+  const shownNo = manualNo !== "" ? parseInt(manualNo, 10) : existing?.grnNo;
+  await logActivity({ user: guard, action: "grn.update", summary: `edited GRR #${docNoLabel(shownNo, existing?.registered)}${poNo != null ? ` (for PO #${docNoLabel(poNo, existing?.registered)})` : ""}` });
   return NextResponse.json({ ok: true });
 }
 
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const guard = await guardWrite("grn");
+  const guard = await guardWrite("grn.delete");
   if (guard instanceof NextResponse) return guard;
   await ensureProcurementTables();
   const { id } = await ctx.params;
   const grnId = parseInt(id);
 
   // Note the linked PO (if any) before deleting so we can reconcile it after.
-  const [g] = await db.select({ poId: grns.poId }).from(grns).where(eq(grns.id, grnId));
-  await db.delete(grns).where(eq(grns.id, grnId));
+  const [g] = await db.select({ poId: grns.poId, grnNo: grns.grnNo, poNo: grns.poNo, registered: grns.registered }).from(grns).where(eq(grns.id, grnId));
+  // Moved to the Archive, not erased: it can be restored from there.
+  if (!(await archiveGrn(grnId, guard))) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   // Deleting a GRN gives back its received quantities — the PO may drop from
   // received → partial, or partial → open, so recompute from what's left.
   await recomputePoStatus(g?.poId);
 
-  await logActivity({ user: guard, action: "grn.delete", summary: `deleted GRN (id ${id})` });
+  await logActivity({ user: guard, action: "grn.delete", summary: g
+    ? `deleted GRR #${docNoLabel(g.grnNo, g.registered)}${g.poNo != null ? ` (for PO #${docNoLabel(g.poNo, g.registered)})` : ""} — moved to the Archive`
+    : `deleted a GRR (id ${id})` });
   return NextResponse.json({ ok: true });
 }

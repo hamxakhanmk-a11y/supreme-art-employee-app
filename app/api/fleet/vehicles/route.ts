@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { guardView, guardWrite } from "@/lib/auth";
 import { logActivity } from "@/lib/activity";
 import { ensureFleetSchema, VEHICLE_TYPES } from "@/lib/fleet";
+import { karachiNow } from "@/lib/gateTime";
 
 // Station · Vehicles grants this list (view / edit); deleting a vehicle needs
 // Station · Delete. The gate reads vehicles through /api/fleet/terminal.
@@ -55,6 +56,18 @@ async function setDrivers(vehicleId: number, raw: unknown) {
   return rows;
 }
 
+// The vehicle's latest meter reading, from its trips and fuel records (null when it has none).
+async function latestMeter(vehicleId: number): Promise<number | null> {
+  const res = await db.execute(sql`
+    SELECT NULLIF(GREATEST(
+      COALESCE((SELECT MAX(GREATEST(t.meter_out, COALESCE(t.meter_in, 0))) FROM fleet_trips t WHERE t.vehicle_id = ${vehicleId}), 0),
+      COALESCE((SELECT MAX(f.meter_reading) FROM fuel_entries f WHERE f.vehicle_id = ${vehicleId}), 0)
+    ), 0) AS "meterNow"
+  `);
+  const r = (((res as any).rows ?? res) as any[])[0];
+  return r?.meterNow === null || r?.meterNow === undefined ? null : Number(r.meterNow);
+}
+
 function normalizeType(t: unknown): string {
   const s = String(t || "car");
   return (VEHICLE_TYPES as readonly string[]).includes(s) ? s : "car";
@@ -63,7 +76,7 @@ function normalizeType(t: unknown): string {
 // GET /api/fleet/vehicles[?active=1] — the registry, with each vehicle's
 // current driver if it's out right now.
 export async function GET(req: NextRequest) {
-  const guard = await guardView("station.vehicles");
+  const guard = await guardView("station.vehiclelist");
   if (guard instanceof NextResponse) return guard;
   try {
     await ensureFleetSchema();
@@ -114,10 +127,34 @@ export async function GET(req: NextRequest) {
       driversBy.set(l.vehicleId, arr);
     }
 
+    // The oil change: how often, the meter reading at the last change, and the vehicle's latest meter
+    // reading from its trips and fuel records — due once the meter is interval km past the last change.
+    const oilRes = await db.execute(sql`
+      SELECT v.id, v.oil_interval_km AS "oilIntervalKm", v.oil_last_km AS "oilLastKm", v.oil_last_date::text AS "oilLastDate",
+             (SELECT COUNT(*) FROM vehicle_oil_changes c WHERE c.vehicle_id = v.id)::int AS "oilChanges",
+             NULLIF(GREATEST(
+               COALESCE((SELECT MAX(GREATEST(t.meter_out, COALESCE(t.meter_in, 0))) FROM fleet_trips t WHERE t.vehicle_id = v.id), 0),
+               COALESCE((SELECT MAX(f.meter_reading) FROM fuel_entries f WHERE f.vehicle_id = v.id), 0)
+             ), 0) AS "meterNow"
+      FROM vehicles v
+    `);
+    const oilBy = new Map((((oilRes as any).rows ?? oilRes) as any[]).map(r => [Number(r.id), {
+      oilIntervalKm: r.oilIntervalKm === null ? null : Number(r.oilIntervalKm),
+      oilLastKm: r.oilLastKm === null ? null : Number(r.oilLastKm),
+      oilLastDate: r.oilLastDate === null ? null : String(r.oilLastDate),
+      oilChanges: Number(r.oilChanges) || 0,
+      meterNow: r.meterNow === null ? null : Number(r.meterNow),
+    }]));
+
     return NextResponse.json(rows.map(v => {
       const o = openBy.get(v.id);
       return {
         ...v,
+        oilIntervalKm: oilBy.get(v.id)?.oilIntervalKm ?? null,
+        oilLastKm: oilBy.get(v.id)?.oilLastKm ?? null,
+        oilLastDate: oilBy.get(v.id)?.oilLastDate ?? null,
+        oilChanges: oilBy.get(v.id)?.oilChanges ?? 0,
+        meterNow: oilBy.get(v.id)?.meterNow ?? null,
         drivers: driversBy.get(v.id) ?? [],
         openTrip: o ? {
           id: o.tripId, outAt: o.outAt, destination: o.destination, meterOut: o.meterOut,
@@ -131,7 +168,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await guardWrite("station.vehicles");
+  const guard = await guardWrite("station.vehiclelist");
   if (guard instanceof NextResponse) return guard;
   try {
     await ensureFleetSchema();
@@ -171,7 +208,7 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const guard = await guardWrite("station.vehicles");
+  const guard = await guardWrite("station.vehiclelist");
   if (guard instanceof NextResponse) return guard;
   try {
     await ensureFleetSchema();
@@ -223,6 +260,40 @@ export async function PUT(req: NextRequest) {
     }).where(eq(vehicles.id, id));
 
     if (Array.isArray(b?.drivers)) await setDrivers(id, b.drivers);
+
+    // Oil change. Only when it was sent: a save that does not mention it leaves it as it was.
+    //   oilIntervalKm — every how many km (blank clears it)
+    //   oilLastKm     — the meter reading at the last change, to correct it by hand
+    //   oilDone: true — the oil was just changed: the last change becomes the meter's latest reading
+    // Setting an interval on a vehicle with no last change counts from the meter now.
+    if (b && ("oilIntervalKm" in b || "oilLastKm" in b || b.oilDone)) {
+      const num = (v: unknown): number | null | "bad" => {
+        if (v === "" || v === null || v === undefined) return null;
+        const n = Math.round(Number(v));
+        return Number.isFinite(n) && n >= 0 ? n : "bad";
+      };
+      const curRes = await db.execute(sql`SELECT oil_interval_km AS i, oil_last_km AS l, oil_last_date::text AS d FROM vehicles WHERE id = ${id}`);
+      const cur = (((curRes as any).rows ?? curRes) as any[])[0] ?? {};
+      let interval = "oilIntervalKm" in b ? num(b.oilIntervalKm) : (cur.i === null || cur.i === undefined ? null : Number(cur.i));
+      let last = "oilLastKm" in b ? num(b.oilLastKm) : (cur.l === null || cur.l === undefined ? null : Number(cur.l));
+      let lastDate: string | null = cur.d ?? null;
+      if (interval === "bad" || last === "bad" || interval === 0) {
+        return NextResponse.json({ error: "Type the oil change distance as a number of km, like 5000" }, { status: 400 });
+      }
+      const meter = await latestMeter(id);
+      if (b.oilDone) {
+        if (meter === null) return NextResponse.json({ error: "This vehicle has no meter reading yet — the oil change is counted from it" }, { status: 400 });
+        last = meter; lastDate = karachiNow().date;
+      } else if ("oilLastKm" in b && last !== (cur.l === null || cur.l === undefined ? null : Number(cur.l))) {
+        lastDate = null;   // typed by hand: the day is not known
+      }
+      if (interval !== null && last === null && meter !== null) { last = meter; lastDate = karachiNow().date; }
+      await db.execute(sql`UPDATE vehicles SET oil_interval_km = ${interval}, oil_last_km = ${last}, oil_last_date = ${lastDate} WHERE id = ${id}`);
+      if (b.oilDone) {
+        await db.execute(sql`INSERT INTO vehicle_oil_changes (vehicle_id, date, meter_km, created_by) VALUES (${id}, ${lastDate}::date, ${last}, ${guard.name})`);
+        await logActivity({ user: guard, action: "station.vehicle.oil", summary: `oil changed on "${vehicleNo}" at ${meter} km` });
+      }
+    }
 
     const what = before.active !== active ? (active ? "put back in service" : "retired") : "edited";
     await logActivity({ user: guard, action: "station.vehicle.edit", summary: `${what} vehicle "${vehicleNo}"` });

@@ -10,7 +10,7 @@ import { ViewOnlyNotice } from "@/components/MeProvider";
 export const dynamic = "force-dynamic";
 
 export default async function ApprovalsPage() {
-  if (await isViewOnly("forms")) return <ViewOnlyNotice title="Approvals are edit-only" />;
+  if (await isViewOnly("forms.approve")) return <ViewOnlyNotice title="Approvals are edit-only" />;
   const [requests, emps, types] = await Promise.all([
     db.select().from(leaveRequests).orderBy(desc(leaveRequests.createdAt)),
     db.select({
@@ -23,17 +23,13 @@ export default async function ApprovalsPage() {
 
   return (
     <div className="fade-up">
-      <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Pending Approvals</h1>
-          <p style={{ color: "#888", marginTop: 4, fontSize: 13 }}>Review pending leave + half-day requests. Approve or reject.</p>
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
+      <LeaveRequestsClient
+        initial={requests} employees={emps} leaveTypes={types}
+        actions={<>
           <Link href="/forms/leave" className="btn">＋ New Leave</Link>
           <Link href="/forms/half-day" className="btn btn-primary">＋ New Half-Day</Link>
-        </div>
-      </div>
-      <LeaveRequestsClient initial={requests} employees={emps} leaveTypes={types} />
+        </>}
+      />
     </div>
   );
 }

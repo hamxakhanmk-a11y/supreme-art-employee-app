@@ -1,10 +1,16 @@
 "use client";
 import Link from "next/link";
-import ReportExportControls, { useReportRange } from "@/components/ReportExportControls";
+import ReportExportControls, { useReportRange, StatChip } from "@/components/ReportExportControls";
+import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
+import DescCell from "@/components/procurement/DescCell";
+import { cmpText } from "@/lib/listTools";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { usePageState } from "@/lib/usePageState";
 import { useCanEdit } from "@/components/MeProvider";
-import QcBadge from "@/components/procurement/QcBadge";
+import { invoiceMessage, waLink, waNumber } from "@/lib/invoiceReminder";
+import QcBadge, { qcText } from "@/components/procurement/QcBadge";
+import { useColumnFilters } from "@/components/ColumnFilter";
 import { parseItems, fmtDate, docNoLabel, parseInspection, qtyDifference, INSPECTION_RESULTS, checklistLabels, CATEGORY_VALUES, withValueCategories, type GrnItem, type GrnInspection, type InspectionPoint, type GrrChecklist } from "@/lib/procurement";
 import ChecklistSettings from "./ChecklistSettings";
 
@@ -13,6 +19,11 @@ interface Grn {
   inspection: string | null;
   registered: boolean | null;
   date: string; verifiedBy: string | null; receivedBy: string | null; items: string;
+  supplierName?: string;   // its PO's supplier
+  poPartial?: boolean;     // its PO is only partly received so far
+  // Invoice reminder (lib/invoiceReminder.ts)
+  waPhone?: string | null; waPerson?: string | null; remindDue?: boolean; remindedOn?: string | null; invoiceRemindedBy?: string | null;
+  daysPending?: number;   // days since the GRR date (Karachi), for the reminder
 }
 interface OutLine { poSrNo: number; item: string; uom: string; remaining: string; ordered: string }
 interface OpenPo {
@@ -21,21 +32,47 @@ interface OpenPo {
 
 const blankItem = (n: number): GrnItem => ({ srNo: n, item: "", quantity: "", remarks: "", invoiceQty: "" });
 
+// "numDesc" (highest GRR number first) is the order the page has always loaded in.
+type GrnSort = "numDesc" | "numAsc" | "latest" | "oldest" | "gatePass" | "po" | "invoice";
+const GRN_SORT_OPTIONS: SortOption<GrnSort>[] = [
+  { value: "numDesc", label: "GRR # (highest first)" },
+  { value: "numAsc", label: "GRR # (lowest first)" },
+  { value: "latest", label: "Latest date" },
+  { value: "oldest", label: "Oldest date" },
+  { value: "gatePass", label: "Gate pass No" },
+  { value: "po", label: "PO # (highest first)" },
+  { value: "invoice", label: "Invoice No" },
+];
+const grnNewest = (a: Grn, b: Grn) => b.grnNo - a.grnNo;
+const wrapCell: React.CSSProperties = { whiteSpace: "normal", maxWidth: 170, wordBreak: "break-word" };
+const GRN_SORTS: Record<GrnSort, (a: Grn, b: Grn) => number> = {
+  numDesc: grnNewest,
+  numAsc: (a, b) => a.grnNo - b.grnNo,
+  latest: (a, b) => (b.date || "").localeCompare(a.date || "") || grnNewest(a, b),
+  oldest: (a, b) => (a.date || "").localeCompare(b.date || "") || grnNewest(a, b),
+  gatePass: (a, b) => cmpText(a.gatePassNo, b.gatePassNo) || grnNewest(a, b),
+  po: (a, b) => (b.poNo ?? 0) - (a.poNo ?? 0) || grnNewest(a, b),
+  invoice: (a, b) => cmpText(a.invNo, b.invNo) || grnNewest(a, b),
+};
+
 export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; openPos: OpenPo[]; checklist: GrrChecklist }) {
   const router = useRouter();
   const reportRange = useReportRange(rows);
   const datedRows = reportRange.rows;
   const canEdit = useCanEdit("grn");
+  const canDelete = useCanEdit("grn.delete");
+  const canSettings = useCanEdit("grn.settings");
   const [open, setOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
   const [editNo, setEditNo] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [listFilter, setListFilter] = useState<"all" | "reg" | "unreg">("all");
+  const [listFilter, setListFilter] = usePageState<"all" | "reg" | "unreg">("listFilter", "all");
   // A GRR is "final" once its invoice number is in; without it, it's pending.
-  const [invFilter, setInvFilter] = useState<"all" | "final" | "pending">("all");
-  const [q, setQ] = useState("");
+  const [invFilter, setInvFilter] = usePageState<"all" | "final" | "pending" | "rejected">("invFilter", "all");
+  const [q, setQ] = usePageState("q", "");
+  const [sort, setSort] = usePageState<GrnSort>("sort", "numDesc");
 
   // Which list the GRR belongs to — fixes its sequence (15000 vs 15000u).
   const [registered, setRegistered] = useState<boolean | null>(null);
@@ -122,8 +159,27 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
     } catch (e) { setErr(e instanceof Error ? e.message : "Save failed"); }
     finally { setBusy(false); }
   }
+  // The WhatsApp invoice reminder: open the chat with the message typed (in the click itself, so the browser
+  // doesn't block it), then record the click so the blink hides until the next reminder day.
+  async function chase(g: Grn) {
+    let phone = g.waPhone || null, typed = "";
+    if (!phone) {
+      const v = prompt(`No contact number on file for ${g.supplierName || "this supplier"}.\n\nEnter the concerned person's WhatsApp number (e.g. 0300-1234567):`);
+      if (v == null) return;
+      phone = waNumber(v);
+      if (!phone) { alert("That doesn't look like a phone number."); return; }
+      typed = v.trim();
+    }
+    const items = parseItems<GrnItem>(g.items).map(it => [it.item, it.quantity].filter(s => s && String(s).trim()).join(" — "));
+    const text = invoiceMessage({ person: g.waPerson, items,
+      poNo: g.poNo != null ? docNoLabel(g.poNo, g.registered) : null, date: fmtDate(g.date), days: g.daysPending });
+    window.open(waLink(phone, text), "_blank", "noopener");
+    const res = await fetch(`/api/procurement/grns/${g.id}/invoice-reminder`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(typed ? { phone: typed } : {}) });
+    if (res.ok) router.refresh(); else alert((await res.json().catch(() => ({}))).error || "Couldn't save the reminder");
+  }
+
   async function del(g: Grn) {
-    if (!confirm(`Delete GRR #${docNoLabel(g.grnNo, g.registered)}?`)) return;
+    if (!confirm(`Delete GRR #${docNoLabel(g.grnNo, g.registered)}? It moves to the Archive and can be restored from there.`)) return;
     const res = await fetch(`/api/procurement/grns/${g.id}`, { method: "DELETE" });
     if (res.ok) router.refresh(); else alert("Delete failed");
   }
@@ -141,16 +197,21 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
 
   // ---- Final (invoice in) vs Pending (awaiting invoice), within the list above ----
   const hasInv = (g: Grn) => !!(g.invNo && g.invNo.trim());
+  // QC rejected: the inspection on the GRR rejected the goods, or accepted only part of them.
+  const qcRejected = (g: Grn) => { const r = parseInspection(g.inspection).result; return r === "rejected" || r === "partial"; };
   const invCounts = {
     all: shownRows.length,
     final: shownRows.filter(hasInv).length,
     pending: shownRows.filter(g => !hasInv(g)).length,
+    rejected: shownRows.filter(qcRejected).length,
   };
-  const base = invFilter === "all" ? shownRows : invFilter === "final" ? shownRows.filter(hasInv) : shownRows.filter(g => !hasInv(g));
+  const toChase = shownRows.filter(g => g.remindDue).length;   // invoice reminders due today
+  const base = invFilter === "all" ? shownRows : invFilter === "final" ? shownRows.filter(hasInv)
+    : invFilter === "rejected" ? shownRows.filter(qcRejected) : shownRows.filter(g => !hasInv(g));
 
   // Search GRR#, PO#, gate-pass, invoice, sign-off names and every item line.
   const qs = q.trim().toLowerCase();
-  const shown = !qs ? base : base.filter(g => {
+  const found = !qs ? base : base.filter(g => {
     const its = parseItems<GrnItem>(g.items);
     const hay = [
       `#${docNoLabel(g.grnNo, g.registered)}`, String(g.grnNo),
@@ -160,24 +221,49 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
     ].filter(Boolean).join(" ").toLowerCase();
     return hay.includes(qs);
   });
+  const listed = [...found].sort(GRN_SORTS[sort]);
+  // Green ▼ column filters (as the Tracker Sale Report): a tick list where values repeat, a search where they don't.
+  const cf = useColumnFilters(listed, {
+    gatePass: { label: "Gate Pass No", kind: "search", get: g => g.gatePassNo },
+    grnNo: { label: "GRR #", kind: "search", get: g => `#${docNoLabel(g.grnNo, g.registered)}` },
+    invNo: { label: "Inv No", kind: "search", get: g => (g.invNo && g.invNo.trim() ? g.invNo : "Pending") },
+    dcNo: { label: "DC No", kind: "search", get: g => g.dcNo },
+    poNo: { label: "PO #", kind: "search", get: g => (g.poNo != null ? `#${docNoLabel(g.poNo, g.registered)}` : "") },
+    date: { label: "Date", kind: "search", get: g => fmtDate(g.date) },
+    supplier: { label: "Supplier", kind: "list", get: g => g.supplierName || "" },
+    desc: { label: "Description", kind: "search", get: g => parseItems<GrnItem>(g.items).map(it => it.item || "").filter(s => s.trim()) },
+    qc: { label: "QC", kind: "list", get: g => qcText(parseInspection(g.inspection).result) },
+    category: { label: "Category", kind: "list", get: g => checklistLabels(checklist, parseInspection(g.inspection).categories).split(", ").filter(Boolean) },
+    grammage: { label: "Grammage", kind: "search", get: g => parseInspection(g.inspection).grammage },
+  });
+  const shown = cf.rows;
 
   return (
     <div className="fade-up">
-      <ReportExportControls range={reportRange} filename="grn-register" sheet={{sheetName:"GRR", title:"GOODS RECEIPTS REGISTER", headers:["Item","GRR #","Date","PO #","Gate Pass","Invoice","DC No","Invoice Qty","Quantity","Remarks","Inspection","Category","Board Grammage","Viscosity","Inspection Date","Inspection Remarks","Received by","Verified by"], colWidths:[34,12,14,12,18,18,16,12,12,30,26,24,16,16,16,30,24,24], rows:shown.flatMap(g=>{const lines=parseItems<GrnItem>(g.items);const ins=parseInspection(g.inspection);const result=ins.result?INSPECTION_RESULTS[ins.result].choice:"";return (lines.length?lines:[blankItem(1)]).map(it=>[it.item,docNoLabel(g.grnNo,g.registered),fmtDate(g.date),docNoLabel(g.poNo,g.registered),g.gatePassNo,g.invNo,g.dcNo,it.invoiceQty||"",it.quantity,it.remarks,result,checklistLabels(checklist,ins.categories),ins.grammage,ins.viscosity,ins.date?fmtDate(ins.date):"",ins.remarks,g.receivedBy,g.verifiedBy]);})}} search={<input value={q} onChange={e => setQ(e.target.value)} placeholder="🔍 GRR, PO, gate pass, item…" title="Search GRRs — number, PO, gate pass, invoice, DC, or item" style={searchInput} />} actions={canEdit ? <>
-        <button onClick={() => setSettingsOpen(v => !v)} className="btn btn-sm" title="The inspection checklist: categories and their points">⚙ Settings</button>
-        {open ? <button onClick={() => setOpen(false)} className="btn btn-primary btn-sm">✕ Close</button> : <button onClick={startCreate} className="btn btn-primary btn-sm">＋ New GRR</button>}
-      </> : null} tabs={<>
-        <FilterTab label="All" n={counts.all} active={listFilter === "all"} onClick={() => setListFilter("all")} />
-        <FilterTab label="Registered" n={counts.reg} active={listFilter === "reg"} onClick={() => setListFilter("reg")} color="#166534" />
-        <FilterTab label="Unregistered" n={counts.unreg} active={listFilter === "unreg"} onClick={() => setListFilter("unreg")} color="#9A3412" />
-        <span style={{ width: 1, height: 18, background: "var(--border2)", margin: "0 4px" }} />
-        <FilterTab label="All" n={invCounts.all} active={invFilter === "all"} onClick={() => setInvFilter("all")} />
-        <FilterTab label="Final (invoice in)" n={invCounts.final} active={invFilter === "final"} onClick={() => setInvFilter("final")} color="#166534" />
-        <FilterTab label="Pending invoice" n={invCounts.pending} active={invFilter === "pending"} onClick={() => setInvFilter("pending")} color="#B45309" />
-      </>} />
+      <ReportExportControls range={reportRange} filename="grn-register" sheet={{sheetName:"GRR", title:"GOODS RECEIPTS REGISTER", headers:["Item","GRR #","Date","PO #","Gate Pass","Invoice","DC No","Invoice Qty","Quantity","Remarks","Inspection","Category","Board Grammage","Viscosity","Inspection Date","Inspection Remarks","Received by","Verified by"], colWidths:[34,12,14,12,18,18,16,12,12,30,26,24,16,16,16,30,24,24], rows:shown.flatMap(g=>{const lines=parseItems<GrnItem>(g.items);const ins=parseInspection(g.inspection);const result=ins.result?INSPECTION_RESULTS[ins.result].choice:"";return (lines.length?lines:[blankItem(1)]).map(it=>[it.item,docNoLabel(g.grnNo,g.registered),fmtDate(g.date),docNoLabel(g.poNo,g.registered),g.gatePassNo,g.invNo,g.dcNo,it.invoiceQty||"",it.quantity,it.remarks,result,checklistLabels(checklist,ins.categories),ins.grammage,ins.viscosity,ins.date?fmtDate(ins.date):"",ins.remarks,g.receivedBy,g.verifiedBy]);})}} chips={<StatChip label="GRRs" value={shown.length === rows.length ? rows.length : `${shown.length} of ${rows.length}`} />} search={<SearchBox width={270} value={q} onChange={setQ} placeholder="🔍  Search GRR, PO, gate pass, item…" />} sort={<SortBy options={GRN_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={170} />} actions={canEdit ? <>
+        {canSettings && <button onClick={() => setSettingsOpen(v => !v)} className="btn" title="The inspection checklist: categories and their points">⚙ Settings</button>}
+        {open ? <button onClick={() => setOpen(false)} className="btn btn-primary">✕ Close</button> : <button onClick={startCreate} className="btn btn-primary">＋ New GRR</button>}
+      </> : null} />
+
+      <div className="no-print" style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
+        <div className="tabs" role="tablist" aria-label="Invoice">
+          {([["all", "All"], ["pending", "Invoice pending"], ["final", "Finalized"], ["rejected", "QC rejected"]] as const).map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={invFilter === k} className={`tab${invFilter === k ? " active" : ""}`} onClick={() => setInvFilter(k)}
+              title={k === "pending" ? "GRR made, the supplier's invoice number not in yet" : k === "final" ? "Invoice number in — the GRR is complete" : k === "rejected" ? "QC rejected the goods, or accepted only part of them" : "Every GRR"}>
+              {label} <span style={{ opacity: 0.8 }}>{invCounts[k]}</span>
+              {k === "pending" && canEdit && toChase > 0 && <span style={{ marginLeft: 6, padding: "0 7px", borderRadius: 999, background: "#25D366", color: "#fff", fontSize: 11, fontWeight: 700 }} title="Invoice reminders due today — the blinking WhatsApp buttons">{toChase} to chase</span>}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+          <FilterTab label="All" n={counts.all} active={listFilter === "all"} onClick={() => setListFilter("all")} />
+          <FilterTab label="Registered" n={counts.reg} active={listFilter === "reg"} onClick={() => setListFilter("reg")} color="#166534" />
+          <FilterTab label="Unregistered" n={counts.unreg} active={listFilter === "unreg"} onClick={() => setListFilter("unreg")} color="#9A3412" />
+        </div>
+      </div>
 
 
-      {settingsOpen && canEdit && (
+      {settingsOpen && canSettings && (
         <ChecklistSettings checklist={checklist} onClose={() => setSettingsOpen(false)}
           onSaved={() => { setSettingsOpen(false); router.refresh(); }} />
       )}
@@ -226,7 +312,7 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
                 </div>
               </Field>
             )}
-            <Field label="For PO (optional) — decides the list">
+            <Field label="For PO (optional) — decides the list · only POs marked received on the PO tab">
               <select value={poId} onChange={e => pickPo(e.target.value)} className="auth-input">
                 <option value="">— None (standalone GRR) —</option>
                 <optgroup label="Registered POs">
@@ -346,12 +432,16 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
         </div>
       )}
 
-      <div className="card fit-card">
-        <table>
-          <thead><tr><th>Gate Pass No</th><th>GRR #</th><th>Inv No</th><th>DC No</th><th>PO #</th><th>Date</th><th className="num">Items</th><th style={{ textAlign: "center" }}>QC</th><th>Category</th><th>Grammage</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr></thead>
+      {cf.chips}
+      {cf.modal}
+      <div className="card fit-card fit-wide">
+        <table className="m-cards mt-3">
+          {/* Gate pass, GRR #, Description, Supplier, Inv No, DC No, PO #, Date, Items, QC, Category, Grammage, Actions */}
+          <colgroup>{[6, 5.5, 14, 11, 9.5, 5.5, 6, 7.5, 4, 8, 6.5, 6.5, 10].map((w, i) => <col key={i} style={{ width: `${w}%` }} />)}</colgroup>
+          <thead><tr><th>Gate Pass No {cf.head("gatePass")}</th><th>GRR # {cf.head("grnNo")}</th><th>Description {cf.head("desc")}</th><th>Supplier {cf.head("supplier")}</th><th>Inv No {cf.head("invNo")}</th><th>DC No {cf.head("dcNo")}</th><th>PO # {cf.head("poNo")}</th><th>Date {cf.head("date")}</th><th className="num">Items</th><th style={{ textAlign: "center" }}>QC {cf.head("qc")}</th><th>Category {cf.head("category")}</th><th>Grammage {cf.head("grammage")}</th><th className="no-print" style={{ textAlign: "right" }}>Actions</th></tr></thead>
           <tbody>
             {shown.length === 0 ? (
-              <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{qs ? "No GRRs match your search." : invFilter === "pending" ? "No GRRs pending an invoice." : invFilter === "final" ? "No finalised GRRs yet." : `No GRRs${listFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
+              <tr><td colSpan={13} style={{ textAlign: "center", padding: 24, color: "var(--text3)" }}>{cf.active ? "No GRRs match the column filters." : qs ? "No GRRs match your search." : invFilter === "pending" ? "No GRRs pending an invoice." : invFilter === "final" ? "No finalised GRRs yet." : invFilter === "rejected" ? "No GRRs with goods rejected by QC." : `No GRRs${listFilter !== "all" ? " in this list" : ""} yet.`}</td></tr>
             ) : shown.map(g => (
               <tr
                 key={g.id}
@@ -361,20 +451,33 @@ export default function GrnClient({ rows, openPos, checklist }: { rows: Grn[]; o
               >
                 <td style={{ fontWeight: 700, color: "var(--brand)" }}>{g.gatePassNo || "—"}</td>
                 <td>#{docNoLabel(g.grnNo, g.registered)}</td>
-                <td>{g.invNo && g.invNo.trim()
+                <DescCell names={parseItems<GrnItem>(g.items).map(it => it.item || "")} />
+                <td>{g.supplierName || <span style={{ color: "var(--text3)" }}>—</span>}</td>
+                {/* Long invoice / DC numbers wrap instead of stretching the table off the screen. */}
+                <td style={wrapCell}>{g.invNo && g.invNo.trim()
                   ? g.invNo
-                  : <span style={{ padding: "2px 8px", borderRadius: 999, background: "#fef3c7", color: "#B45309", fontSize: 10.5, fontWeight: 700 }}>Pending</span>}</td>
-                <td>{g.dcNo && g.dcNo.trim() ? g.dcNo : <span style={{ color: "var(--text3)" }}>—</span>}</td>
-                <td>{g.poNo != null ? `#${docNoLabel(g.poNo, g.registered)}` : "—"}</td>
+                  : <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexWrap: "wrap" }}>
+                      <span style={{ padding: "2px 8px", borderRadius: 999, background: "#fef3c7", color: "#B45309", fontSize: 10.5, fontWeight: 700 }}>Pending</span>
+                      {canEdit && <button type="button" className={`wa-btn no-print${g.remindDue ? " wa-blink" : ""}`} onClick={() => chase(g)}
+                        title={(g.remindDue ? "Invoice reminder due — " : "") + `WhatsApp ${g.waPerson || g.supplierName || "the supplier"} about the invoice${g.waPhone ? "" : " (you'll be asked for the number)"}${g.remindedOn ? `
+Last reminded ${fmtDate(g.remindedOn)}${g.invoiceRemindedBy ? ` by ${g.invoiceRemindedBy}` : ""}` : ""}`}
+                        aria-label="WhatsApp invoice reminder">
+                        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.8 11.8 0 0 0 4.5 4c1.7.7 2.3.8 3.2.6a2.7 2.7 0 0 0 1.8-1.2 2.2 2.2 0 0 0 .1-1.2c0-.1-.2-.2-.5-.3Z"/></svg>
+                      </button>}
+                      {g.daysPending != null && g.daysPending > 0 && <span style={{ flexBasis: "100%", fontSize: 10.5, fontWeight: 600, color: g.daysPending >= 10 ? "#A32D2D" : "var(--text3)", lineHeight: 1.2 }} title="Days since the GRR date with no invoice">{g.daysPending === 1 ? "1 day" : `${g.daysPending} days`}</span>}
+                    </span>}</td>
+                <td style={wrapCell}>{g.dcNo && g.dcNo.trim() ? g.dcNo : <span style={{ color: "var(--text3)" }}>—</span>}</td>
+                <td>{g.poNo != null ? `#${docNoLabel(g.poNo, g.registered)}` : "—"}
+                  {g.poPartial && <div title="This GRR's PO is only partly received — the rest of the order is still to come" style={{ fontSize: 10.5, fontWeight: 700, color: "#B45309", lineHeight: 1.2 }}>PO part done</div>}</td>
                 <td>{fmtDate(g.date)}</td>
                 <td className="num">{parseItems<GrnItem>(g.items).length}</td>
                 <td style={{ textAlign: "center" }}><QcBadge result={parseInspection(g.inspection).result} /></td>
                 <td>{checklistLabels(checklist, parseInspection(g.inspection).categories) || <span style={{ color: "var(--text3)" }}>—</span>}</td>
                 <QcPoints raw={g.inspection} />
-                <td className="no-print" style={{ textAlign: "right", whiteSpace: "nowrap" }} onClick={e => e.stopPropagation()}>
+                <td className="no-print" style={{ textAlign: "right" }} onClick={e => e.stopPropagation()}>
                   <Link href={`/procurement/grn/${g.id}`} className="btn btn-xs" style={{ marginRight: 4 }}>View</Link>
                   {canEdit && <button onClick={() => openEdit(g)} className="btn btn-xs" style={{ marginRight: 4 }}>Edit</button>}
-                  {canEdit && <button onClick={() => del(g)} className="btn btn-xs" style={{ color: "#A32D2D" }}>Delete</button>}
+                  {canDelete && <button onClick={() => del(g)} className="btn btn-xs btn-restricted">Delete</button>}
                 </td>
               </tr>
             ))}
@@ -450,4 +553,3 @@ function FilterTab({ label, n, active, onClick, color = "var(--brand)" }: {
   );
 }
 const cellInput: React.CSSProperties = { width: "100%", minWidth: 90 };
-const searchInput: React.CSSProperties = { width: 240, maxWidth: "100%", borderRadius: 8, border: "1px solid var(--border)" };

@@ -551,7 +551,10 @@ export const demands = pgTable("demands", {
   approvedBy: varchar("approved_by", { length: 120 }),
   sectionIncharge: varchar("section_incharge", { length: 120 }),
   items: text("items").notNull().default("[]"),      // [{srNo,material,requiredFor,quantity,remarks}]
-  status: varchar("status", { length: 20 }).notNull().default("open"), // open | ordered | closed
+  status: varchar("status", { length: 20 }).notNull().default("open"), // open | ordered | closed | cancelled
+  cancelledAt: date("cancelled_at"),                 // Demand tab → Cancel (only while no PO is made)
+  cancelledBy: varchar("cancelled_by", { length: 120 }),
+  cancelReason: text("cancel_reason"),
   createdByUserId: integer("created_by_user_id"),
   createdByName: varchar("created_by_name", { length: 120 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -578,7 +581,8 @@ export const purchaseOrders = pgTable("purchase_orders", {
   supplierStrn: varchar("supplier_strn", { length: 40 }),
   specification: text("specification"),
   terms: text("terms"),
-  discount: doublePrecision("discount").default(0),
+  discount: doublePrecision("discount").default(0),   // whole-PO discount in Rs (worked out from discount_text)
+  discountText: varchar("discount_text", { length: 20 }), // as typed: "5000" or "5%"
   // Supplier tax status for THIS order. true = registered (has sales-tax
   // invoice), false = unregistered, null = not yet marked.
   registered: boolean("registered"),
@@ -592,6 +596,15 @@ export const purchaseOrders = pgTable("purchase_orders", {
   rateTaxPct: doublePrecision("rate_tax_pct"),
   items: text("items").notNull().default("[]"),      // [{srNo,item,specifications,quality,quantity}]
   status: varchar("status", { length: 20 }).notNull().default("open"), // open | received | closed
+  // The goods physically in (PO tab → Mark received), apart from the GRR, which follows. Only a PO marked
+  // received is offered on a new GRR. Null = still pending.
+  receivedAt: date("received_at"),
+  receivedBy: varchar("received_by", { length: 120 }),
+  receivedMarkedAt: timestamp("received_marked_at"),
+  // PO tab → Cancel (status 'cancelled'; only while no GRR is made and the goods aren't marked received).
+  cancelledAt: date("cancelled_at"),
+  cancelledBy: varchar("cancelled_by", { length: 120 }),
+  cancelReason: text("cancel_reason"),
   createdByUserId: integer("created_by_user_id"),
   createdByName: varchar("created_by_name", { length: 120 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -639,6 +652,7 @@ export const supplierProductRates = pgTable("supplier_product_rates", {
   supplier: text("supplier").notNull(),
   rate: doublePrecision("rate"),
   taxPct: doublePrecision("tax_pct"),
+  uom: varchar("uom", { length: 30 }),     // the unit the noted rate is per (ton, ream…); blank = the PO's
   updatedBy: varchar("updated_by", { length: 120 }),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -660,6 +674,10 @@ export const grns = pgTable("grns", {
   receivedBy: varchar("received_by", { length: 120 }),
   verifiedBy: varchar("verified_by", { length: 120 }),
   items: text("items").notNull().default("[]"),      // [{srNo,gatePassNo,supplierName,item,quantity,remarks}]
+  // Invoice reminder (lib/invoiceReminder.ts): the last WhatsApp chase and who did it; a number typed for it.
+  invoiceRemindedAt: timestamp("invoice_reminded_at"),
+  invoiceRemindedBy: varchar("invoice_reminded_by", { length: 120 }),
+  invoiceContactPhone: varchar("invoice_contact_phone", { length: 30 }),
   createdByUserId: integer("created_by_user_id"),
   createdByName: varchar("created_by_name", { length: 120 }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -667,6 +685,8 @@ export const grns = pgTable("grns", {
 
 // =====================
 // PARTS STORE (spare-parts inventory)
+// MOVED to the Job Tracker (2026-11-24): the Store's pages and routes are gone from this app. These tables STAY -
+// the Job Tracker copies the data from them (read-only user store_reader). Do not drop them.
 // Migrated from the standalone supreme-art-store-app. Column names match
 // the live store DB exactly so historical data restores 1:1.
 // Rows are scoped by `module` ('machinery' | 'consumables'); each module
@@ -749,7 +769,9 @@ export const capaReports = pgTable("capa_reports", {
   seq: integer("seq").notNull(),                             // running number within the year
   year: integer("year").notNull(),
   status: varchar("status", { length: 20 }).notNull().default("open"), // open | in_progress | closed
-  issueDate: date("issue_date"),                             // complaint date
+  // customer = raised on a customer's complaint; internal = raised inside the factory (our own finding)
+  capaType: varchar("capa_type", { length: 20 }).notNull().default("customer"),
+  issueDate: date("issue_date"),                             // complaint date (internal: date raised)
   data: text("data").notNull().default("{}"),                // JSON blob of all form fields
   createdByUserId: integer("created_by_user_id"),
   createdByName: varchar("created_by_name", { length: 120 }),
@@ -812,6 +834,9 @@ export const fleetTrips = pgTable("fleet_trips", {
   // history disagreeing with itself. Recomputed on every write to either.
   kmCovered: integer("km_covered"),
   remarks: text("remarks").default(""),
+  // Written up afterwards (a date or time typed at the terminal): an earlier trip being entered, not someone
+  // at the gate now - so it doesn't count as "out right now" while its return is still to be typed.
+  backdated: boolean("backdated").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

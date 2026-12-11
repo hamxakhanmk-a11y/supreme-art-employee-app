@@ -24,8 +24,10 @@ const STATUS: Record<string, { label: string; color: string; bg: string }> = {
 
 const BLANK = { id: 0, sn: "", vehicleId: "" as number | "", status: "in_use", notes: "" };
 
-export default function CardsPanel({ vehicles, readOnly, canDelete = false, onChanged }: {
+// topups: the card's top-up history (tap the balance) and loading money are Station · PSO Cards · Top-ups.
+export default function CardsPanel({ vehicles, readOnly, canDelete = false, onChanged, topups = { see: true, edit: !readOnly } }: {
   vehicles: VehicleRow[]; readOnly: boolean; canDelete?: boolean; onChanged?: () => void;
+  topups?: { see: boolean; edit: boolean };
 }) {
   const [list, setList] = useState<Card[]>([]);
   const [loading, setLoading] = useState(true);
@@ -126,15 +128,11 @@ export default function CardsPanel({ vehicles, readOnly, canDelete = false, onCh
 
   return (
     <div className="no-print" style={{ marginTop: 28 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 10 }}>
-        <div>
-          <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>All cards</h2>
-          <div style={{ color: "#888", marginTop: 2, fontSize: 12 }}>
-            Which vehicle each belongs to, and whether it&apos;s in use, blocked or lost. Cards are handed out at the Station terminal.
-          </div>
+      {!readOnly && !formOpen && (
+        <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 10 }}>
+          <button className="btn btn-sm btn-primary" onClick={openAdd}>+ Add card</button>
         </div>
-        {!readOnly && !formOpen && <button className="btn btn-sm btn-primary" onClick={openAdd}>+ Add card</button>}
-      </div>
+      )}
 
       {err && <div className="card" style={{ borderColor: "#DC2626", color: "#DC2626", marginBottom: 14, fontSize: 13 }}>{err}</div>}
 
@@ -185,11 +183,11 @@ export default function CardsPanel({ vehicles, readOnly, canDelete = false, onCh
       </div>
 
       <div className="card" style={{ padding: 0, overflow: "auto" }}>
-        <table>
+        <table className="fit-book">
           <thead>
             <tr>
               <th>Card SN</th><th>Vehicle</th><th>Vehicle PIN</th><th>Status</th><th className="num">Balance</th><th>Where it is</th><th>Notes</th>
-              {!readOnly && <th style={{ width: 140 }}>Actions</th>}
+              {!readOnly && <th>Actions</th>}
             </tr>
           </thead>
           <tbody>
@@ -220,6 +218,7 @@ export default function CardsPanel({ vehicles, readOnly, canDelete = false, onCh
                     {(() => {
                       const bs = balanceState(c.balance, lowLevel);
                       return (
+                        !topups.see ? <span style={{ fontWeight: 700, color: BALANCE_COLOR[bs] }}>{c.balance === null ? "—" : rs(c.balance)}</span> :
                         <button type="button" onClick={() => { setMoney(null); setHistoryFor(historyFor === c.id ? null : c.id); }}
                           title="Show this card's top-ups"
                           style={{ background: "none", border: "none", padding: 0, cursor: "pointer", font: "inherit",
@@ -237,10 +236,10 @@ export default function CardsPanel({ vehicles, readOnly, canDelete = false, onCh
                   <td style={{ fontSize: 12, color: "var(--text2)" }}>{c.notes || "—"}</td>
                   {!readOnly && (
                     <td>
-                      <div style={{ display: "flex", gap: 6, whiteSpace: "nowrap" }}>
-                        <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => openMoney(c)}>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        {topups.edit && <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => openMoney(c)}>
                           {c.balance === null ? "Set opening balance" : "⊕ Top up"}
-                        </button>
+                        </button>}
                         <button className="btn btn-sm" disabled={busy} onClick={() => edit(c)}>Edit</button>
                         {/* Deleting is its own grant (Station · Delete). */}
                         {canDelete && <button className="btn btn-sm btn-restricted" disabled={busy} onClick={() => remove(c)}>Delete</button>}
@@ -278,7 +277,7 @@ export default function CardsPanel({ vehicles, readOnly, canDelete = false, onCh
                 {historyFor === c.id && (
                   <tr>
                     <td colSpan={8} style={{ background: "var(--bg2)" }}>
-                      <TopupHistory cardId={c.id} readOnly={readOnly} canDelete={canDelete} onChanged={load} />
+                      <TopupHistory cardId={c.id} readOnly={!topups.edit} canDelete={canDelete} onChanged={load} />
                     </td>
                   </tr>
                 )}

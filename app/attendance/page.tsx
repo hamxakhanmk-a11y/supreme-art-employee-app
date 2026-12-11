@@ -1,5 +1,6 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import { usePageState } from "@/lib/usePageState";
 import Link from "next/link";
 import { useCanEdit, ViewOnlyNotice } from "@/components/MeProvider";
 import { downloadCSV } from "@/lib/csv";
@@ -7,6 +8,8 @@ import PrintHeader from "@/components/PrintHeader";
 import { DEFAULT_CHECK_IN, lateMinutes, formatLate, SHIFT_END } from "@/lib/attendance";
 import { karachiHHMM, NIGHT_SHIFT_FROM } from "@/lib/deviceAttendance";
 import type { DeviceDayRow } from "@/app/api/attendance/device-day/route";
+import { SearchBox, SortBy, type SortOption } from "@/components/ListControls";
+import { matchesQuery, cmpText } from "@/lib/listTools";
 
 type Row = {
   id: number;
@@ -30,6 +33,28 @@ const STATUS = {
 } as const;
 
 const DEFAULT_CHECK_OUT = "16:45";
+
+type DaySort = "name" | "nameDesc" | "id" | "department" | "designation" | "status" | "checkin";
+const DAY_SORT_OPTIONS: SortOption<DaySort>[] = [
+  { value: "name", label: "Name (A–Z)" },
+  { value: "nameDesc", label: "Name (Z–A)" },
+  { value: "id", label: "Employee ID" },
+  { value: "department", label: "Department" },
+  { value: "designation", label: "Designation" },
+  { value: "status", label: "Status (unmarked first)" },
+  { value: "checkin", label: "Check-in time" },
+];
+const STATUS_RANK: Record<string, number> = { unmarked: 0, absent: 1, leave: 2, "half-day": 3, present: 4 };
+const nameOf = (r: Row) => `${r.firstName} ${r.lastName}`;
+const DAY_SORTS: Record<DaySort, (a: Row, b: Row) => number> = {
+  name: (a, b) => cmpText(nameOf(a), nameOf(b)),
+  nameDesc: (a, b) => cmpText(nameOf(b), nameOf(a)),
+  id: (a, b) => cmpText(a.employeeId, b.employeeId),
+  department: (a, b) => cmpText(a.department, b.department) || cmpText(nameOf(a), nameOf(b)),
+  designation: (a, b) => cmpText(a.designation, b.designation) || cmpText(nameOf(a), nameOf(b)),
+  status: (a, b) => (STATUS_RANK[a.status ?? "unmarked"] - STATUS_RANK[b.status ?? "unmarked"]) || cmpText(nameOf(a), nameOf(b)),
+  checkin: (a, b) => cmpText(a.checkIn, b.checkIn) || cmpText(nameOf(a), nameOf(b)),
+};
 
 // Statuses shown as inline pills in each row (Half-day is its own button).
 const ROW_PILLS = ["present", "absent", "leave"] as const;
@@ -60,13 +85,21 @@ function deviceOutLabel(d: DeviceDayRow | undefined, date: string) {
 
 export default function AttendancePage() {
   const canEdit = useCanEdit("attendance");
+  const canClose = useCanEdit("attendance.close");
+  const canOffDay = useCanEdit("attendance.offday");
   const today = new Date().toISOString().slice(0, 10);
+  // The day being marked always starts at today (not remembered), so nobody marks a past day by accident.
   const [date, setDate] = useState(today);
   const [rows, setRows] = useState<Row[]>([]);
   const [closed, setClosed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = usePageState("q", "");
+  const [sort, setSort] = usePageState<DaySort>("sort", "name");
+  // Bumped each time the day is loaded: the sort order is worked out then (and when the sort is changed),
+  // not on every click, so a row does not jump away from under the cursor when it is marked.
+  const [loadVersion, setLoadVersion] = useState(0);
 
   // "Mark OFF Day" inline panel
   const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
@@ -106,6 +139,7 @@ export default function AttendancePage() {
       if (data.error) throw new Error(data.error);
       setRows(data.rows);
       setClosed(data.closed);
+      setLoadVersion(v => v + 1);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -307,7 +341,7 @@ export default function AttendancePage() {
   const exportCSV = () => {
     downloadCSV(`attendance-${date}`,
       ["Employee ID", "Name", "Designation", "Department", "Status", "Check-in", "Check-out", "Notes"],
-      rows.map(r => [
+      view.map(r => [
         r.employeeId, `${r.firstName} ${r.lastName}`, r.designation || "", r.department || "",
         r.status ? ((STATUS as any)[r.status]?.label ?? r.status) : "Unmarked",
         r.checkIn || "", r.checkOut || "", r.notes || "",
@@ -323,20 +357,23 @@ export default function AttendancePage() {
     unmarked:rows.filter(r => r.status === null).length,
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const orderedIds = useMemo(() => [...rows].sort(DAY_SORTS[sort]).map(r => r.id), [sort, loadVersion]);
+  const view = useMemo(() => {
+    const byId = new Map(rows.map(r => [r.id, r]));
+    return orderedIds.map(id => byId.get(id)).filter((r): r is Row => !!r).filter(r => matchesQuery(query, [
+      r.firstName, r.lastName, nameOf(r), r.employeeId, r.designation, r.department, r.notes,
+      r.status ? STATUS[r.status as keyof typeof STATUS]?.label ?? r.status : "unmarked",
+    ]));
+  }, [rows, orderedIds, query]);
+
   if (!canEdit) return <ViewOnlyNotice title="Attendance marking is edit-only" />;
 
   return (
     <div className="fade-up">
       <PrintHeader title="Daily Attendance" subtitle={new Date(date).toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "long", year: "numeric" })} meta={closed ? "Status: CLOSED" : "Status: Open for marking"} />
       {/* Header */}
-      <div className="no-print" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18, gap: 14, flexWrap: "wrap" }}>
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Mark Attendance</h1>
-          <p style={{ color: "#888", marginTop: 4, fontSize: 13 }}>
-            {rows.length} employee{rows.length !== 1 ? "s" : ""} • {date}
-            {closed && <span style={{ marginLeft: 10, color: "var(--danger)", fontWeight: 700 }}>🔒 Closed</span>}
-          </p>
-        </div>
+      <div className="no-print" style={{ display: "flex", justifyContent: "flex-start", alignItems: "center", marginBottom: 10, gap: 14, flexWrap: "wrap" }}>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <input type="date" value={date} onChange={e => setDate(e.target.value)} style={{ width: "auto" }} />
           {!closed && summary.unmarked > 0 && (
@@ -380,7 +417,7 @@ export default function AttendancePage() {
               {unmarkingAll ? "Unmarking…" : `✕ Unmark All (${rows.length - summary.unmarked})`}
             </button>
           )}
-          <button onClick={() => setShowOffPicker(v => !v)}
+          {canOffDay && <button onClick={() => setShowOffPicker(v => !v)}
             style={{
               padding: "8px 16px", borderRadius: 8,
               border: "1px solid #475569",
@@ -390,10 +427,10 @@ export default function AttendancePage() {
               cursor: "pointer",
             }}>
             🌙 Mark OFF Day
-          </button>
+          </button>}
           <button onClick={() => window.print()} className="btn btn-print">🖨 Print</button>
           <button onClick={exportCSV} className="btn" disabled={!rows.length}>⬇ Excel (CSV)</button>
-          {!closed ? (
+          {!canClose ? (closed && <span className="badge" style={{ background: "#DC2626", alignSelf: "center" }}>🔒 Day closed</span>) : !closed ? (
             <button onClick={closeDay} disabled={!rows.length}
               style={{
                 padding: "8px 16px", borderRadius: 8,
@@ -457,15 +494,6 @@ export default function AttendancePage() {
         </div>
       )}
 
-      {/* Summary */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(120px,1fr))", gap: 10, marginBottom: 18 }}>
-        <StatChip label="Present"  count={summary.present}  color="#15803D" bg="#e3f5e3" />
-        <StatChip label="Absent"   count={summary.absent}   color="#DC2626" bg="#fde2e2" />
-        <StatChip label="Leave"    count={summary.leave}    color="#D97706" bg="#fdebd0" />
-        <StatChip label="Half-day" count={summary.halfday}  color="#1D4ED8" bg="#dfe8fc" />
-        <StatChip label="Unmarked" count={summary.unmarked} color="#888"    bg="#f3f3f3" />
-      </div>
-
       {deviceConflicts.length > 0 && (
         <div className="card no-print" style={{ borderColor: "#B45309", color: "#7C2D12", marginBottom: 16, fontSize: 13 }}>
           <strong>Punched on the device but marked {[...new Set(deviceConflicts.map(r => r.status))].join(" / ")}:</strong>{" "}
@@ -487,12 +515,29 @@ export default function AttendancePage() {
         </div>
       )}
 
+      <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+        <div className="no-print" style={{ display: "flex", gap: 10, flexShrink: 0 }}>
+          <SearchBox width={340} value={query} onChange={setQuery} placeholder="🔍  Search by name, ID, designation, department, status, notes…" />
+          <SortBy options={DAY_SORT_OPTIONS} value={sort} onChange={setSort} minWidth={190} />
+        </div>
+        <div style={{ display: "flex", gap: 6, marginLeft: "auto", flexWrap: "wrap" }}>
+          <StatChip label="Present"  count={summary.present}  color="#15803D" bg="#e3f5e3" />
+          <StatChip label="Absent"   count={summary.absent}   color="#DC2626" bg="#fde2e2" />
+          <StatChip label="Leave"    count={summary.leave}    color="#D97706" bg="#fdebd0" />
+          <StatChip label="Half-day" count={summary.halfday}  color="#1D4ED8" bg="#dfe8fc" />
+          <StatChip label="Unmarked" count={summary.unmarked} color="#888"    bg="#f3f3f3" />
+        </div>
+      </div>
+      {query && !loading && <div className="no-print" style={{ fontSize: 12, color: "var(--text2)", marginBottom: 8 }}>Showing {view.length} of {rows.length}</div>}
+
       {/* Table */}
       <div className="card" style={{ padding: 0, overflow: "auto", WebkitOverflowScrolling: "touch" }}>
         {loading ? (
           <div className="empty">Loading…</div>
         ) : rows.length === 0 ? (
           <div className="empty">No employees found. Add employees first.</div>
+        ) : view.length === 0 ? (
+          <div className="empty">No employee matches “{query}”.</div>
         ) : (
           <table>
             <thead>
@@ -507,7 +552,7 @@ export default function AttendancePage() {
               </tr>
             </thead>
             <tbody>
-              {rows.map(r => (
+              {view.map(r => (
                 <tr key={r.id}>
                   <td>
                     {r.photoUrl ? (
@@ -641,9 +686,9 @@ export default function AttendancePage() {
 
 function StatChip({ label, count, color, bg }: { label: string; count: number; color: string; bg: string }) {
   return (
-    <div className="card" style={{ background: bg, borderColor: `${color}33`, textAlign: "center", padding: "0.9rem 0.5rem" }}>
-      <div style={{ fontSize: 24, fontWeight: 700, color, lineHeight: 1 }}>{count}</div>
-      <div style={{ fontSize: 11, color, fontWeight: 600, marginTop: 4, textTransform: "uppercase", letterSpacing: 0.4 }}>{label}</div>
+    <div className="card" style={{ background: bg, borderColor: `${color}33`, padding: "5px 12px", display: "flex", alignItems: "baseline", justifyContent: "center", gap: 8 }}>
+      <span style={{ fontSize: 18, fontWeight: 700, color, lineHeight: 1 }}>{count}</span>
+      <span style={{ fontSize: 10.5, color, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.4 }}>{label}</span>
     </div>
   );
 }

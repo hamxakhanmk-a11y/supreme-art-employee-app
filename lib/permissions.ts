@@ -11,9 +11,20 @@ import { db } from "./db";
 import { rolePermissions, customRoles } from "./schema";
 
 export type ModuleKey =
+  | "dashboard.owner"
   | "employees"
+  | "employees.add"
+  | "employees.delete"
+  | "employees.salary"
+  | "employees.banking"
   | "attendance"
+  | "attendance.offday"
+  | "attendance.close"
+  | "attendance.overtime"
   | "forms"
+  | "forms.approve"
+  | "forms.delete"
+  | "forms.settings"
   // reports — legacy master key (auto-expands into every reports.* below) plus
   // fine-grained per-report keys so a role can be granted just one section.
   | "reports"
@@ -24,6 +35,8 @@ export type ModuleKey =
   | "reports.procurement"
   | "reports.station"
   | "reports.activity"
+  | "reports.overtime"
+  | "reports.expenses"
   | "salary"
   | "kpi"
   // purchase — legacy master key (auto-expands into every purchase.* below)
@@ -38,23 +51,49 @@ export type ModuleKey =
   // pages each have their own key so a gate role needn't see money.
   | "station"
   | "station.vehicles"
+  | "station.vehiclelist"
   | "station.cards"
+  | "station.cardlist"
+  | "station.topups"
   | "station.monthly"
+  | "station.out"
+  | "station.outreport"
+  | "station.visits"
   | "station.delete"
   | "demand"
+  | "demand.delete"
+  | "demand.cancel"
   | "po"
+  | "po.delete"
+  | "po.suppliers"
+  | "po.receive"
+  | "po.cancel"
   | "grn"
+  | "grn.delete"
+  | "grn.settings"
   | "suppliers"
-  | "store"
-  // store actions that are their own grants, separate from store edit
-  | "store.delete"
-  | "store.reconcile"
-  | "capa";
+  | "suppliers.orders"
+  | "suppliers.received"
+  // (The Store and its grants moved to the Job Tracker, 2026-11-24.)
+  | "capa"
+  | "capa.delete"
+  | "capa.closed";
 
 export const MODULES: { key: ModuleKey; label: string; hint: string }[] = [
-  { key: "employees",  label: "Employees",   hint: "Add / edit employee records & documents" },
-  { key: "attendance", label: "Attendance",  hint: "Mark attendance, close days, off-days" },
-  { key: "forms",      label: "Forms & Leave", hint: "Leave / half-day forms & approvals" },
+  { key: "dashboard.owner", label: "Owner Dashboard", hint: "The owner's dashboard on Profile — expense, CNIC expiry, late comers, who / what is out" },
+  { key: "employees",  label: "Employees",   hint: "Employee list & profiles — edit changes an employee's details" },
+  { key: "employees.add",    label: "Employees · Add",    hint: "Add a new employee" },
+  { key: "employees.delete", label: "Employees · Delete", hint: "Delete an employee permanently" },
+  { key: "employees.salary",  label: "Employees · Salary",  hint: "Salary & Salary History tabs, and the salary figures in print, Excel and the edit form — edit changes them" },
+  { key: "employees.banking", label: "Employees · Banking", hint: "Banking tab — bank, account title, account number, IBAN — in the profile, print, Excel and edit form; edit changes them" },
+  { key: "attendance", label: "Attendance",  hint: "Mark Today — edit marks attendance" },
+  { key: "attendance.offday",   label: "Attendance · Mark OFF Day",       hint: "Mark the whole day OFF for everyone" },
+  { key: "attendance.close",    label: "Attendance · Close / Reopen Day", hint: "Close a day so it can't be changed, or reopen it" },
+  { key: "attendance.overtime", label: "Attendance · Overtime",           hint: "Record overtime hours" },
+  { key: "forms",      label: "Forms & Leave", hint: "Fill in and edit leave / half-day forms" },
+  { key: "forms.approve",  label: "Leave · Approve / Reject", hint: "Approve or reject leave and half-day requests" },
+  { key: "forms.delete",   label: "Leave · Delete",           hint: "Delete a leave or half-day request" },
+  { key: "forms.settings", label: "Leave · Leave Types",      hint: "Add, change or remove leave types" },
   // Reports — tick the individual reports below rather than the umbrella.
   { key: "reports.attendance",  label: "Report · Attendance",  hint: "Attendance register + Excel export" },
   { key: "reports.leaves",      label: "Report · Leaves",      hint: "Leave history — filters & export" },
@@ -63,6 +102,8 @@ export const MODULES: { key: ModuleKey; label: string; hint: string }[] = [
   { key: "reports.procurement", label: "Report · Procurement", hint: "Procurement master report — Demand → PO → GRR" },
   { key: "reports.station",     label: "Report · Station",     hint: "Hourly-leave register from Station" },
   { key: "reports.activity",    label: "Report · Activity Log", hint: "Audit trail of who did what" },
+  { key: "reports.overtime",    label: "Report · Overtime",     hint: "Overtime report — monthly hours per employee" },
+  { key: "reports.expenses",    label: "Report · Expense Report", hint: "Purchase expenses — every requisition line, by category" },
   { key: "salary",     label: "Salary",      hint: "Generate & view salary slips" },
   { key: "kpi",        label: "KPI",         hint: "Assign templates & enter monthly KPI values" },
   // Purchase — tick the individual actions below rather than the umbrella.
@@ -72,22 +113,37 @@ export const MODULES: { key: ModuleKey; label: string; hint: string }[] = [
   { key: "purchase.delete",     label: "Purchase · Delete",      hint: "Delete a purchase requisition" },
   { key: "purchase.hr-approve", label: "Purchase · HOD Approval", hint: "HOD-approve or HOD-reject a raised PR" },
   { key: "station",          label: "Station",                  hint: "Gate terminal (people, vehicles, card hand-over & fuel), Who's Out & report, Visits Report" },
-  { key: "station.vehicles", label: "Station · Vehicles",       hint: "Vehicles page — Log Book and the vehicle list, PINs, drivers" },
-  { key: "station.cards",    label: "Station · PSO Cards",      hint: "PSO Cards page — Cards Logbook, card list, top-ups & balances" },
+  { key: "station.vehicles", label: "Station · Vehicles · Log Book", hint: "Each vehicle's trips and fuel, month by month — edit corrects and reverses them" },
+  { key: "station.vehiclelist", label: "Station · Vehicles · All vehicles", hint: "The vehicle list with PINs, drivers and oil changes — edit adds and changes them" },
+  { key: "station.cards",    label: "Station · PSO Cards · Cards Logbook", hint: "Who has which card and every fill drawn — edit hands cards out / back and corrects fills" },
+  { key: "station.cardlist", label: "Station · PSO Cards · All cards", hint: "The card list with balances and the low-balance level — edit adds and changes cards" },
+  { key: "station.topups",   label: "Station · PSO Cards · Top-ups", hint: "The money loaded on every card — edit loads money and corrects top-ups" },
   { key: "station.monthly",  label: "Station · Monthly Report", hint: "Fleet monthly report — fuel rate & maintenance" },
+  { key: "station.out",      label: "Station · Who's Out",      hint: "Who is out of the gate right now (or on a chosen day)" },
+  { key: "station.outreport", label: "Station · Who's Out · Report", hint: "Every out-and-back trip in a date range, with each person's totals" },
+  { key: "station.visits",   label: "Station · Visits Report",  hint: "Visitors' report" },
   { key: "station.delete", label: "Station · Delete", hint: "Delete hourly-leave trips, vehicle trips, fuel records, top-ups and PSO cards" },
   { key: "demand",     label: "Raise Demand", hint: "Procurement — create material demand forms" },
+  { key: "demand.delete", label: "Demand · Delete", hint: "Delete a material demand" },
+  { key: "demand.cancel", label: "Demand · Cancel", hint: "Mark a demand cancelled (while no PO is made against it), or restore it" },
   { key: "po",         label: "Create PO",    hint: "Procurement — create purchase orders" },
+  { key: "po.delete",  label: "PO · Delete",  hint: "Delete a purchase order" },
+  { key: "po.suppliers", label: "PO · Saved Supplier List", hint: "Save a supplier to the list, or remove one, on the PO form" },
+  { key: "po.cancel",    label: "PO · Cancel", hint: "Mark a PO cancelled (while no GRR is made and its goods aren't marked received), or restore it — its demand goes back to open" },
+  { key: "po.receive",   label: "PO · Mark Received", hint: "Mark a PO's goods received when they physically arrive (before the GRR), or undo it while no GRR is made — only received POs can be picked on a new GRR" },
   { key: "grn",        label: "Make GRN",     hint: "Procurement — create goods-receiving reports" },
+  { key: "grn.delete", label: "GRR · Delete", hint: "Delete a goods-receiving report" },
+  { key: "grn.settings", label: "GRR · Checklist Settings", hint: "The GRR inspection checklist: categories and their points" },
   // View = the Supplier Directory's By-product list (who supplies what, at
   // what rate). Edit additionally allows correcting a product's rate / tax %
   // in place, which writes to that line on its most recent PO. Super Admin
   // also gets the full report — the per-order view with order values.
-  { key: "suppliers",  label: "Supplier Directory", hint: "Which supplier a product comes from & its rate — edit allows correcting the rate" },
-  { key: "store",      label: "Parts Store",  hint: "Spare-parts inventory: categories, parts, in/out transactions" },
-  { key: "store.delete",    label: "Store · Delete",              hint: "Delete stock in / stock out records from history (the quantity on hand is not changed)" },
-  { key: "store.reconcile", label: "Store · Reconcile / Ignore",  hint: "Reconcile or ignore a part's \"does not add up\" warning" },
+  { key: "suppliers",  label: "Supplier Directory · By product", hint: "Each product's suppliers & their rates — edit allows correcting the rate" },
+  { key: "suppliers.orders",   label: "Supplier Directory · Every order", hint: "Every PO line with its order values — gross, tax, net value, discount" },
+  { key: "suppliers.received", label: "Supplier Directory · Received only", hint: "What actually came in on GRRs, valued at the PO rate" },
   { key: "capa",       label: "CAPA",         hint: "Corrective & preventive action reports (quality complaints)" },
+  { key: "capa.delete", label: "CAPA · Delete", hint: "Delete an open CAPA" },
+  { key: "capa.closed", label: "CAPA · Change Closed", hint: "Reopen, change or delete a CAPA after it is closed (with CAPA · Delete to delete it)" },
 ];
 
 // Dormant features remain valid permission keys so saving another role cannot
@@ -104,7 +160,7 @@ export const VISIBLE_MODULES = MODULES.filter((m) => !HIDDEN_MODULE_KEYS.has(m.k
 const MASTER_EXPANSION: Record<string, ModuleKey[]> = {
   reports: [
     "reports.attendance", "reports.leaves", "reports.halfday", "reports.salary",
-    "reports.procurement", "reports.station", "reports.activity",
+    "reports.procurement", "reports.station", "reports.activity", "reports.overtime",
   ],
   purchase: ["purchase.raise", "purchase.edit", "purchase.receive", "purchase.delete", "purchase.hr-approve"],
 };
@@ -121,7 +177,10 @@ function expandMasters(modules: ModuleKey[]): ModuleKey[] {
 export const ALL_MODULE_KEYS: ModuleKey[] = MODULES.map((m) => m.key);
 
 // Every Station section; any one opens the Station tab (delete is an action, not a page).
-export const STATION_KEYS: ModuleKey[] = ["station", "station.vehicles", "station.cards", "station.monthly"];
+export const STATION_KEYS: ModuleKey[] = [
+  "station", "station.vehicles", "station.vehiclelist", "station.cards", "station.cardlist", "station.topups",
+  "station.monthly", "station.out", "station.outreport", "station.visits",
+];
 
 export interface RolePerm {
   modules: ModuleKey[];       // sections the role can OPEN (view access)
@@ -134,12 +193,87 @@ export interface RolePerm {
 //  - "action":  purchase.* — the permission IS an action, so granting = edit.
 //  - "section": everything else — has a real view-vs-edit distinction.
 export type EditKind = "view" | "action" | "section";
+// Pages that are only looked at (like the reports): View or Hidden.
+const VIEW_KEYS = new Set([
+  "dashboard.owner", "station.out", "station.outreport", "station.visits",
+  "suppliers.orders", "suppliers.received",
+]);
 export function moduleEditKind(key: string): EditKind {
-  if (key.startsWith("reports.")) return "view";
+  if (key.startsWith("reports.") || VIEW_KEYS.has(key)) return "view";
   if (key.startsWith("purchase")) return "action";
   if (key === "station.delete") return "action"; // delete is its own grant, split from station edit
-  if (key === "store.delete" || key === "store.reconcile") return "action";
+  if (key === "capa.closed") return "action";
+  if (key in BUTTON_SPLIT) return "action";
   return "section";
+}
+
+// Buttons and pages split out of what used to cover them, into grants of their own (2026-11), in batches.
+// buttons: each names the section whose EDIT covered it — every role that could edit that section is given
+// the button once. pages: each names the grant that used to open it — every role that could open that is
+// given the page once. Each batch runs once (its marker row, see migrateButtonSplit), so nobody gains or
+// loses anything the day it arrives, and what the owner takes away afterwards stays away.
+// sections: views split off a section — a role gets the new one to view when it could view the old, and to
+// edit when it could edit the old.
+const SPLIT_BATCHES: { name: string; buttons: Record<string, ModuleKey>; pages: Record<string, ModuleKey>; sections?: Record<string, ModuleKey> }[] = [
+  { name: "button-split-2026-11", pages: {}, buttons: {
+    "employees.delete": "employees",
+    "attendance.close": "attendance",
+    "attendance.overtime": "attendance",
+    "forms.approve": "forms",
+    "forms.delete": "forms",
+    "forms.settings": "forms",
+    "demand.delete": "demand",
+    "po.delete": "po",
+    "grn.delete": "grn",
+  } },
+  { name: "button-split-2026-11b", buttons: {
+    "employees.add": "employees",
+    "attendance.offday": "attendance",
+    "po.suppliers": "po",
+    "grn.settings": "grn",
+    "capa.delete": "capa",
+  }, pages: {
+    "reports.overtime": "reports.attendance",
+    "station.out": "station",
+    "station.visits": "station",
+  } },
+  // Tabs and views inside a page, each its own grant (Supplier Directory's Every order stays the owner's).
+  { name: "button-split-2026-11c", buttons: {}, pages: {
+    "suppliers.received": "suppliers",
+    "station.outreport": "station.out",
+  }, sections: {
+    "employees.salary": "employees",
+    "employees.banking": "employees",
+    "station.vehiclelist": "station.vehicles",
+    "station.cardlist": "station.cards",
+    "station.topups": "station.cards",
+  } },
+  // Mark received on the PO tab: every role that could edit POs can mark them received.
+  { name: "button-split-2026-11e", pages: {}, buttons: { "po.receive": "po" } },
+  // Cancel on the Demand tab: every role that could edit demands can cancel them.
+  { name: "button-split-2026-12a", pages: {}, buttons: { "demand.cancel": "demand" } },
+  // Cancel on the PO tab: every role that could edit POs can cancel them.
+  { name: "button-split-2026-12b", pages: {}, buttons: { "po.cancel": "po" } },
+];
+export const BUTTON_SPLIT: Record<string, ModuleKey> = Object.assign({}, ...SPLIT_BATCHES.map(b => b.buttons));
+const PAGE_SPLIT: Record<string, ModuleKey> = Object.assign({}, ...SPLIT_BATCHES.map(b => b.pages));
+const SECTION_SPLIT: Record<string, ModuleKey> = Object.assign({}, ...SPLIT_BATCHES.map(b => b.sections ?? {}));
+// The section a button belongs to: the button does nothing for a role that can't open that section.
+export const MODULE_PARENT: Record<string, ModuleKey> = {
+  ...BUTTON_SPLIT,
+  "capa.closed": "capa",
+  // Parts of a page that only show inside it.
+  "employees.salary": "employees",
+  "employees.banking": "employees",
+};
+// A default (a role with no saved row yet) gets the split-out pages of what it opens and, when it edits,
+// the split-out buttons too.
+function withSplits(modules: ModuleKey[], canEdit: boolean): ModuleKey[] {
+  const out = new Set(modules);
+  for (const [page, from] of Object.entries(PAGE_SPLIT)) if (out.has(from)) out.add(page as ModuleKey);
+  for (const [sec, from] of Object.entries(SECTION_SPLIT)) if (out.has(from)) out.add(sec as ModuleKey);
+  if (canEdit) for (const [btn, parent] of Object.entries(BUTTON_SPLIT)) if (out.has(parent)) out.add(btn as ModuleKey);
+  return [...out];
 }
 
 // ============ Roles ============
@@ -170,7 +304,7 @@ export const EDITABLE_ROLES = BUILTIN_ROLES.filter(r => r.editable).map(r => r.k
 // procurement and engineer start narrow — tune them in Role Permissions.
 // Grants that belong to the Super Admin until the owner ticks them for a role:
 // a role without a stored row would otherwise inherit "everything" below.
-const OWNER_ONLY_BY_DEFAULT: ModuleKey[] = ["store.delete", "store.reconcile"];
+const OWNER_ONLY_BY_DEFAULT: ModuleKey[] = ["dashboard.owner", "reports.expenses", "suppliers.orders", "capa.closed"];
 const EVERYTHING_BUT_OWNER_ONLY = ALL_MODULE_KEYS.filter(k => !OWNER_ONLY_BY_DEFAULT.includes(k));
 export const DEFAULT_PERMS: Record<string, RolePerm> = {
   superadmin:  { modules: [...ALL_MODULE_KEYS], canEdit: true },
@@ -309,11 +443,58 @@ export async function migrateStationSplit() {
   `);
 }
 
+// The splits (SPLIT_BATCHES), each batch once (its marker row), the same way as the Station split above: a
+// button goes to every saved role that could edit its section, at edit; a page to every role that could open
+// what used to open it. A role saved before an edit list existed (edit_modules NULL) edits whatever it can
+// open when can_edit is on.
+let buttonSplitChecked = false;
+export async function migrateButtonSplit() {
+  const has = (col: string, k: string) => `(',' || ${col} || ',') LIKE '%,${k},%'`;
+  const blocks = SPLIT_BATCHES.map(b => {
+    const buttons = Object.entries(b.buttons).map(([btn, parent]) => `
+          UPDATE role_permissions SET modules = modules || ',${btn}'
+            WHERE ${has("modules", parent)} AND NOT ${has("modules", btn)}
+              AND ((edit_modules IS NOT NULL AND ${has("edit_modules", parent)}) OR (edit_modules IS NULL AND can_edit));
+          UPDATE role_permissions SET edit_modules = edit_modules || ',${btn}'
+            WHERE edit_modules IS NOT NULL AND ${has("edit_modules", parent)} AND NOT ${has("edit_modules", btn)};`).join("");
+    // A page split off a report: a role stored with the old "reports" umbrella opened it too.
+    const pages = Object.entries(b.pages).map(([page, from]) => `
+          UPDATE role_permissions SET modules = modules || ',${page}'
+            WHERE (${has("modules", from)}${from.startsWith("reports.") ? ` OR ${has("modules", "reports")}` : ""}) AND NOT ${has("modules", page)};`).join("");
+    // A view split off a section: view where the old was viewed, edit where it was edited (a legacy row with
+    // no edit list edits whatever it opens, so the view grant covers it).
+    const sections = Object.entries(b.sections ?? {}).map(([sec, from]) => `
+          UPDATE role_permissions SET modules = modules || ',${sec}'
+            WHERE ${has("modules", from)} AND NOT ${has("modules", sec)};
+          UPDATE role_permissions SET edit_modules = edit_modules || ',${sec}'
+            WHERE edit_modules IS NOT NULL AND ${has("edit_modules", from)} AND NOT ${has("edit_modules", sec)};`).join("");
+    return `
+      IF NOT EXISTS (SELECT 1 FROM perm_migrations WHERE name = '${b.name}') THEN
+        IF to_regclass('role_permissions') IS NOT NULL THEN${buttons}${pages}${sections}
+        END IF;
+        INSERT INTO perm_migrations (name) VALUES ('${b.name}');
+      END IF;`;
+  }).join("");
+  // Keys and parents are this file's own constants (no user input), so the block is written out whole: a DO block can't take parameters.
+  await db.execute(sql.raw(`
+    DO $$ BEGIN
+      CREATE TABLE IF NOT EXISTS perm_migrations (
+        name varchar(60) PRIMARY KEY,
+        done_at timestamptz NOT NULL DEFAULT now()
+      );${blocks}
+    END $$;
+  `));
+}
+
 export async function loadAllPerms(): Promise<Record<string, RolePerm>> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.data;
   if (!stationSplitChecked) {
     try { await migrateStationSplit(); stationSplitChecked = true; }
     catch { /* never lock anyone out over this; try again next load */ }
+  }
+  if (!buttonSplitChecked) {
+    try { await migrateButtonSplit(); buttonSplitChecked = true; }
+    catch { /* as above */ }
   }
 
   // Seed every editable role from its default (custom roles start blank), then
@@ -323,8 +504,9 @@ export async function loadAllPerms(): Promise<Record<string, RolePerm>> {
   for (const rm of await loadRoles()) {
     if (rm.key === "superadmin") continue; // always full — set below
     const d = DEFAULT_PERMS[rm.key];
-    const modules = d ? [...d.modules] : [];
-    const editModules = d ? (d.canEdit ? [...d.modules] : []) : [];
+    const modules = d ? withSplits(d.modules, d.canEdit) : [];
+    // Edits everything it opens (split-out buttons included) when the default is editable.
+    const editModules = d && d.canEdit ? [...modules] : [];
     data[rm.key] = { modules, canEdit: !!editModules.length, editModules };
   }
 

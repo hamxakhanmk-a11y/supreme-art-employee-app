@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { demands } from "@/lib/schema";
 import { guardWrite, getSession } from "@/lib/auth";
 import { logActivity } from "@/lib/activity";
-import { ensureProcurementTables } from "@/lib/procurement";
+import { ensureProcurementTables, parseItems } from "@/lib/procurement";
+import { archiveDemand } from "@/lib/procurementArchive";
 
 export const dynamic = "force-dynamic";
 
@@ -35,16 +36,23 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
     sectionIncharge: b.sectionIncharge || null,
     items: JSON.stringify(items),
   }).where(eq(demands.id, parseInt(id)));
-  await logActivity({ user: guard, action: "demand.update", summary: `edited Demand (id ${id})` });
+  const [d] = await db.select({ demandNo: demands.demandNo }).from(demands).where(eq(demands.id, parseInt(id)));
+  const who = [b.demandBy, b.department].filter(Boolean).join(" · ");
+  await logActivity({ user: guard, action: "demand.update", summary: `edited Demand #${d?.demandNo ?? "?"}${who ? ` (${who})` : ""}` });
   return NextResponse.json({ ok: true });
 }
 
 export async function DELETE(_req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const guard = await guardWrite("demand");
+  const guard = await guardWrite("demand.delete");
   if (guard instanceof NextResponse) return guard;
   await ensureProcurementTables();
   const { id } = await ctx.params;
-  await db.delete(demands).where(eq(demands.id, parseInt(id)));
-  await logActivity({ user: guard, action: "demand.delete", summary: `deleted Demand (id ${id})` });
+  const [d] = await db.select({ demandNo: demands.demandNo, demandBy: demands.demandBy, department: demands.department, items: demands.items })
+    .from(demands).where(eq(demands.id, parseInt(id)));
+  // Moved to the Archive, not erased: it can be restored from there.
+  if (!(await archiveDemand(parseInt(id), guard))) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const items = d ? parseItems<{ material?: string }>(d.items).filter(it => (it.material || "").trim()).length : 0;
+  const what = [d?.demandBy, d?.department, items ? `${items} item${items === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
+  await logActivity({ user: guard, action: "demand.delete", summary: `deleted Demand #${d?.demandNo ?? "?"}${what ? ` (${what})` : ""} — moved to the Archive` });
   return NextResponse.json({ ok: true });
 }

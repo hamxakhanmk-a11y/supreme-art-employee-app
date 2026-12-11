@@ -5,6 +5,7 @@ import AuthShell from "@/components/AuthShell";
 
 const ERRORS: Record<string, string> = {
   not_allowed: "That Google account isn't authorized for this portal. Ask an admin to add your email.",
+  signed_out: "You have been signed out. Sign in again to continue.",
   disabled: "Your account has been disabled. Contact an administrator.",
   unverified: "Your Google email isn't verified. Verify it with Google and try again.",
   not_configured: "Google sign-in isn't set up yet. Ask the administrator to configure it.",
@@ -24,9 +25,13 @@ export default function LoginPage() {
   useEffect(() => {
     fetch("/api/auth/me").then(r => r.json()).then(d => {
       if (d.authenticated) router.replace(next);
+      // Arrived with a sign-in that was ended (a reload or a link after being logged out, disabled or removed):
+      // through /api/auth/logout first, which wipes the app's data from this browser and comes back here.
+      // Not again once back ("signed_out"), so this can never go round in circles.
+      else if (d.stale && errorCode !== "signed_out") window.location.replace("/api/auth/logout?reason=signed_out&next=" + encodeURIComponent(next));
       else setChecking(false);
     }).catch(() => setChecking(false));
-  }, [router, next]);
+  }, [router, next, errorCode]);
 
   const startUrl = `/api/auth/google/start?next=${encodeURIComponent(next)}`;
 

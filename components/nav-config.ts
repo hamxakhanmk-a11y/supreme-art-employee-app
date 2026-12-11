@@ -19,9 +19,14 @@ export interface ModuleDef {
 // or "does the user have any Purchase access?" should import these lists.
 export const REPORT_SUBKEYS = [
   "reports.attendance", "reports.leaves", "reports.halfday", "reports.salary",
-  "reports.procurement", "reports.station", "reports.activity",
+  "reports.procurement", "reports.station", "reports.activity", "reports.overtime", "reports.expenses",
 ];
-export const STATION_SUBKEYS = ["station", "station.vehicles", "station.cards", "station.monthly"];
+export const STATION_SUBKEYS = [
+  "station", "station.vehicles", "station.vehiclelist", "station.cards", "station.cardlist", "station.topups",
+  "station.monthly", "station.out", "station.outreport", "station.visits",
+];
+// Any one of a page's views opens it.
+export const SUPPLIER_KEYS = ["suppliers", "suppliers.orders", "suppliers.received"];
 export const PURCHASE_SUBKEYS = ["purchase.raise", "purchase.edit", "purchase.receive", "purchase.delete", "purchase.hr-approve"];
 
 export const MODULES_BASE: ModuleDef[] = [
@@ -38,7 +43,6 @@ export const MODULES_BASE: ModuleDef[] = [
   // demand/po/grn, so a role holding only the Supplier Directory would get a
   // tab that dead-ends. They reach the report from the Profile sidebar.
   { key: "procurement", label: "Procurement", anyModule: ["demand", "po", "grn"] },
-  { key: "store",      label: "Store",      module: "store" },
   { key: "activity",   label: "Activity Log", module: "reports.activity" },
   { key: "users",      label: "Users",      superadminOnly: true },
 ];
@@ -54,7 +58,6 @@ export const MODULE_HOME: Record<string, string> = {
   purchase: "/purchase",
   station: "/station",
   procurement: "/procurement",
-  store: "/store",
   activity: "/reports/activity",
   users: "/admin/users",
 };
@@ -69,7 +72,7 @@ export interface SubNavItem {
   href: string;
   label: string;
   variant?: "report";   // rendered as a distinct pill (see Sidebar / globals.css)
-  needs?: string;        // module key the item requires (else it's filtered out)
+  needs?: string | string[]; // module key the item requires — any one of a list (else it's filtered out)
   superadminOnly?: boolean; // hidden from everyone except the owner
 }
 
@@ -79,8 +82,8 @@ export function getSubNav(path: string, module: string): SubNavItem[] {
       return [
         { href: "/", label: "Dashboard" },
         { href: "/employees", label: "Employees" },
-        { href: "/reports/procurement/suppliers", label: "📊 Supplier Directory", variant: "report", needs: "suppliers" },
-        { href: "/reports/purchase/expenses", label: "📊 Expense Report", variant: "report", superadminOnly: true },
+        { href: "/reports/procurement/suppliers", label: "📊 Supplier Directory", variant: "report", needs: SUPPLIER_KEYS },
+        { href: "/reports/purchase/expenses", label: "📊 Expense Report", variant: "report", needs: "reports.expenses" },
       ];
     case "attendance":
       return [
@@ -92,7 +95,7 @@ export function getSubNav(path: string, module: string): SubNavItem[] {
         { href: "/reports/attendance", label: "📊 Attendance Register", variant: "report", needs: "reports.attendance" },
         { href: "/reports/leaves", label: "📊 Leave History", variant: "report", needs: "reports.leaves" },
         { href: "/reports/half-day", label: "📊 Half-Day History", variant: "report", needs: "reports.halfday" },
-        { href: "/reports/overtime", label: "📊 Overtime Report", variant: "report", needs: "reports.attendance" },
+        { href: "/reports/overtime", label: "📊 Overtime Report", variant: "report", needs: "reports.overtime" },
       ];
     case "forms": {
       if (path === "/forms") return [];
@@ -127,15 +130,15 @@ export function getSubNav(path: string, module: string): SubNavItem[] {
     case "purchase":
       return [
         { href: "/purchase", label: "PR Register" },
-        { href: "/reports/purchase/expenses", label: "📊 Expense Report", variant: "report", superadminOnly: true },
+        { href: "/reports/purchase/expenses", label: "📊 Expense Report", variant: "report", needs: "reports.expenses" },
       ];
     case "station":
       return [
         { href: "/station", label: "Terminal", needs: "station" },
-        { href: "/station/out", label: "Who's Out", needs: "station" },
-        { href: "/station/visits", label: "Visits Report", needs: "station" },
-        { href: "/station/vehicles", label: "Vehicles", needs: "station.vehicles" },
-        { href: "/station/pso", label: "PSO Cards", needs: "station.cards" },
+        { href: "/station/out", label: "Who's Out", needs: ["station.out", "station.outreport"] },
+        { href: "/station/visits", label: "Visits Report", needs: "station.visits" },
+        { href: "/station/vehicles", label: "Vehicles", needs: ["station.vehicles", "station.vehiclelist"] },
+        { href: "/station/pso", label: "PSO Cards", needs: ["station.cards", "station.cardlist", "station.topups"] },
         { href: "/station/monthly", label: "Monthly Report", needs: "station.monthly" },
       ];
     case "procurement":
@@ -143,17 +146,14 @@ export function getSubNav(path: string, module: string): SubNavItem[] {
         { href: "/procurement/demand", label: "Demand" },
         { href: "/procurement/po", label: "Purchase Order" },
         { href: "/procurement/grn", label: "GRR" },
+        { href: "/procurement/archive", label: "🗄 Archive", needs: ["demand.delete", "po.delete", "grn.delete"] },
         { href: "/reports/procurement", label: "📊 Report", variant: "report", needs: "reports.procurement" },
-        { href: "/reports/procurement/suppliers", label: "📊 Supplier Directory", variant: "report", needs: "suppliers" },
+        { href: "/reports/procurement/suppliers", label: "📊 Supplier Directory", variant: "report", needs: SUPPLIER_KEYS },
       ];
-    case "store":
-      // Store has its own overview landing + iframe-owned sidebar for the
-      // internal sections, so no employee-app sub-nav is shown here.
-      return [];
     case "users":
       return [
         { href: "/admin/users", label: "All Users" },
-        { href: "/admin/roles", label: "Role Permissions" },
+        { href: "/admin/roles", label: "Access Register" },
       ];
     default:
       return [];
@@ -174,9 +174,37 @@ export function pathToModule(path: string): string {
   if (path.startsWith("/purchase")) return "purchase";
   if (path.startsWith("/station")) return "station";
   if (path.startsWith("/procurement")) return "procurement";
-  if (path.startsWith("/store")) return "store";
   if (path.startsWith("/attendance")) return "attendance";
   if (path.startsWith("/admin/")) return "users";
   if (path.startsWith("/leave")) return "forms";
   return "profile";
+}
+
+// The sub-nav items a person may see in a module: the same role filtering the sidebar and the phone menu both use.
+export function visibleSubNav(
+  links: SubNavItem[], module: string,
+  me: { role: string; modules: string[] } | null,
+): SubNavItem[] {
+  const canModule = (key: string) => !!me && (me.role === "superadmin" || me.modules.includes(key));
+  let out = links;
+  if (module === "profile" && me && !canModule("employees")) out = out.filter(l => l.href !== "/employees");
+  if (module === "procurement" && me) {
+    const stageOf: Record<string, string> = { "/procurement/demand": "demand", "/procurement/po": "po", "/procurement/grn": "grn" };
+    out = out.filter(l => !stageOf[l.href] || canModule(stageOf[l.href]));
+  }
+  // Items that declare a `needs` module are hidden unless the role has it (e.g. Procurement → Report needs reports.procurement).
+  if (me) out = out.filter(l => !l.needs || (Array.isArray(l.needs) ? l.needs.some(canModule) : canModule(l.needs)));
+  // Some items (e.g. the Supplier Directory) are hidden from every role but the owner.
+  return out.filter(l => !l.superadminOnly || me?.role === "superadmin");
+}
+
+// The top-bar modules a person may open.
+export function visibleModules(me: { role: string; modules: string[] } | null): ModuleDef[] {
+  const canModule = (key: string) => !!me && (me.role === "superadmin" || me.modules.includes(key));
+  return MODULES_BASE.filter(m => {
+    if (m.superadminOnly) return me?.role === "superadmin";
+    if (m.anyModule) return m.anyModule.some(canModule);
+    if (m.module) return canModule(m.module);
+    return true; // Profile — always available
+  });
 }

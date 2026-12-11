@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { purchaseOrders, demands } from "@/lib/schema";
 import { guardWrite, getSession } from "@/lib/auth";
 import { logActivity } from "@/lib/activity";
-import { ensureProcurementTables, PO_DEFAULT_REMARKS, nextPoNo, syncSupplierFromPo } from "@/lib/procurement";
+import { ensureProcurementTables, poWholeDiscount, PO_DEFAULT_REMARKS, nextPoNo, syncSupplierFromPo, docNoLabel } from "@/lib/procurement";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +38,7 @@ export async function POST(req: Request) {
   let demandNo: number | null = null;
   if (b.demandId) {
     const [d] = await db.select().from(demands).where(eq(demands.id, Number(b.demandId)));
+    if (d?.status === "cancelled") return NextResponse.json({ error: `Demand #${d.demandNo} is cancelled — restore it on the Demand tab first.` }, { status: 400 });
     if (d) { demandId = d.id; demandNo = d.demandNo; }
   }
   // Manual "Demand Form Ref No" — overrides / fills the number when typed by
@@ -48,6 +49,8 @@ export async function POST(req: Request) {
   }
 
   const items = Array.isArray(b.items) ? b.items : [];
+  // Whole-PO discount as typed ("5000" or "5%"); the Rs is worked out here from the lines.
+  const discountText = String(b.discountText ?? "").trim().slice(0, 20) || null;
   const [row] = await db.insert(purchaseOrders).values({
     poNo,
     demandId,
@@ -65,7 +68,8 @@ export async function POST(req: Request) {
     expectedDate: b.expectedDate || null,
     specification: b.specification || null,
     terms: b.terms || null,
-    discount: Number(b.discount) || 0,
+    discount: poWholeDiscount(items, discountText),
+    discountText,
     registered,
     orderPlacedBy: b.orderPlacedBy || null,
     approvedBy: b.approvedBy || null,
@@ -87,7 +91,8 @@ export async function POST(req: Request) {
 
   await logActivity({
     user: guard, action: "po.create",
-    summary: `created PO #${poNo}${demandNo ? ` (from Demand #${demandNo})` : ""}`,
+    // "(from Demand #N)" is read back by lib/procurementTrace.ts to trace a demand's PO — keep that wording.
+    summary: `created PO #${docNoLabel(poNo, registered)}${b.supplierName ? ` for ${String(b.supplierName).trim()}` : ""}${demandNo ? ` (from Demand #${demandNo})` : ""}`,
   });
   return NextResponse.json({ po: row });
 }

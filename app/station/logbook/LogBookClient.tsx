@@ -5,9 +5,11 @@ import PrintLandscape from "@/components/PrintLandscape";
 import PrintHeader from "@/components/PrintHeader";
 import EditCell from "../EditCell";
 import ScrollBox from "../ScrollBox";
+import StatChip from "../StatChip";
 import { downloadRegisterXlsx } from "@/lib/xlsx";
 import type { LogBookTrip, LogBookFuel } from "@/lib/fleetServer";
 import type { Person } from "../VehicleTripForms";
+import { useColumnFilters } from "@/components/ColumnFilter";
 
 type VehicleRow = { id: number; vehicleNo: string; name: string | null; active: boolean };
 type Totals = { km: number; litres: number; cost: number; average: number | null; openTrips: number };
@@ -42,7 +44,7 @@ function monthLabel(month: string) {
 }
 
 export default function LogBookClient({
-  vehicles, people, vehicleId, month, trips, fuel, totals, readOnly, canDelete, onAddVehicle, filtersInHead = false,
+  vehicles, people, vehicleId, month, trips: allTrips, fuel, totals: allTotals, readOnly, canDelete, onAddVehicle, filtersInHead = false,
 }: {
   vehicles: VehicleRow[]; people: Person[]; vehicleId: number; month: string;
   trips: LogBookTrip[]; fuel: LogBookFuel[]; totals: Totals; readOnly: boolean; canDelete: boolean;
@@ -53,6 +55,20 @@ export default function LogBookClient({
 }) {
   const router = useRouter();
   const params = useSearchParams();
+  // Green ▼ column filters (as the Tracker Sale Report): a tick list where values repeat (purpose, driver /
+  // officer), a search where they don't (date, journey, remarks). With a filter on, the trips, km and
+  // "still out" figures count only the trips shown.
+  const cf = useColumnFilters(allTrips, {
+    date: { label: "Date", kind: "search", get: t => bookDate(t.date) },
+    journey: { label: "Details of Journey", kind: "search", get: t => t.destination },
+    purpose: { label: "Purpose", kind: "list", get: t => t.purpose },
+    people: { label: "Driver / Officer", kind: "list", get: t => [t.driver, ...ridingWith(t)] },
+    remarks: { label: "Remarks", kind: "search", get: t => t.remarks },
+  });
+  const trips = cf.rows;
+  const totals = cf.active
+    ? { ...allTotals, km: trips.reduce((s, t) => s + (t.kmCovered ?? 0), 0), openTrips: trips.filter(t => t.inAt === null).length }
+    : allTotals;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   // An open trip's return time and closing reading, held until both are in:
@@ -100,11 +116,13 @@ export default function LogBookClient({
     if (ok) setClosing(prev => { const next = { ...prev }; delete next[t.id]; return next; });
   };
 
-  const remove = async (t: LogBookTrip) => {
-    if (!confirm(`Delete the trip of ${bookDate(t.date)} — ${t.destination || "no destination"}? This can't be undone.`)) return;
+  const remove = async (t: LogBookTrip, reverse = false) => {
+    if (!confirm(reverse
+      ? `Reverse the trip of ${bookDate(t.date)} — ${t.destination || "no destination"}? It is taken out of the log book, with its km. The Activity Log keeps a record.`
+      : `Delete the trip of ${bookDate(t.date)} — ${t.destination || "no destination"}? This can't be undone.`)) return;
     setBusy(true); setErr("");
     try {
-      const res = await fetch(`/api/fleet/trips/${t.id}`, { method: "DELETE" });
+      const res = await fetch(`/api/fleet/trips/${t.id}${reverse ? "?reverse=1" : ""}`, { method: "DELETE" });
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || "Could not delete");
       router.refresh();
@@ -157,6 +175,12 @@ export default function LogBookClient({
           {/* One row: which page of the book, what it adds up to, and its
               buttons — so the entries start as high up the screen as they can. */}
           <div className="no-print toolbar-row">
+            <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+              <StatChip label="Trips" value={trips.length} />
+              <StatChip label="Km" value={totals.km} color="var(--primary)" bg="var(--primary-soft)" />
+              {/* Only when something needs doing: a trip not yet closed. */}
+              {totals.openTrips > 0 && <StatChip label="Still out" value={totals.openTrips} color="var(--danger)" bg="var(--danger-bg)" />}
+            </div>
             {!filtersInHead && (
               <>
                 <select value={vehicleId} onChange={e => go({ vehicle: Number(e.target.value) })} style={{ width: "auto", minWidth: 190 }}>
@@ -169,27 +193,28 @@ export default function LogBookClient({
                 <input type="month" value={month} onChange={e => e.target.value && go({ month: e.target.value })} style={{ width: "auto" }} />
               </>
             )}
-            {/* Only when something needs doing: a trip not yet closed. */}
-            {totals.openTrips > 0 && <span className="mini-stat danger">Still out <b>{totals.openTrips}</b></span>}
-            <span style={{ flex: 1 }} />
-            <button className="btn btn-xs" onClick={() => window.print()}>🖨 Print</button>
-            <button className="btn btn-xs" onClick={exportXlsx} disabled={!trips.length}>📊 Excel</button>
+            <div style={{ display: "flex", gap: 8, marginLeft: "auto", flexShrink: 0 }}>
+              <button className="btn btn-print" onClick={() => window.print()}>🖨 Print</button>
+              <button className="btn btn-primary" onClick={exportXlsx} disabled={!trips.length}>⬇ Excel</button>
+            </div>
           </div>
 
+          {cf.chips}
+          {cf.modal}
           <ScrollBox>
-            <table style={{ fontSize: 12.5 }}>
+            <table className="fit-book">
               <thead>
                 <tr>
-                  <th rowSpan={2}>Date</th>
+                  <th rowSpan={2}>Date {cf.head("date")}</th>
                   <th colSpan={2} style={{ textAlign: "center" }}>Time</th>
-                  <th rowSpan={2}>Details of Journey</th>
-                  <th rowSpan={2}>Purpose</th>
-                  <th rowSpan={2}>Driver / Officer</th>
+                  <th rowSpan={2}>Details of Journey {cf.head("journey")}</th>
+                  <th rowSpan={2}>Purpose {cf.head("purpose")}</th>
+                  <th rowSpan={2}>Driver / Officer {cf.head("people")}</th>
                   <th colSpan={2} style={{ textAlign: "center" }}>Meter Reading</th>
                   <th rowSpan={2} className="num">K.M.</th>
                   <th rowSpan={2}>Signature</th>
-                  <th rowSpan={2}>Remarks</th>
-                  {!readOnly && <th rowSpan={2} className="no-print" style={{ width: 120 }}>Actions</th>}
+                  <th rowSpan={2}>Remarks {cf.head("remarks")}</th>
+                  {!readOnly && <th rowSpan={2} className="no-print" style={{ width: 70 }}>Actions</th>}
                 </tr>
                 <tr>
                   <th style={{ fontWeight: 400 }}>From</th>
@@ -201,7 +226,7 @@ export default function LogBookClient({
               <tbody>
                 {trips.length === 0 && (
                   <tr><td colSpan={colCount + 1} style={{ color: "var(--text3)", padding: 22, textAlign: "center" }}>
-                    Nothing recorded for {monthLabel(month)}.
+                    {cf.active ? "No trip matches the column filters." : <>Nothing recorded for {monthLabel(month)}.</>}
                   </td></tr>
                 )}
 
@@ -213,54 +238,54 @@ export default function LogBookClient({
                     <tr key={t.id}>
                       <td>
                         {/* Moving the day moves both times with it. */}
-                        <EditCell type="date" value={t.date} minWidth={130} readOnly={readOnly} print={bookDate(t.date)}
+                        <EditCell type="date" value={t.date} minWidth={118} readOnly={readOnly} print={bookDate(t.date)}
                           onSave={v => saveTrip(t.id, { date: v, outTime: hm(t.outAt), inTime: hm(t.inAt) })} />
                       </td>
                       <td>
-                        <EditCell type="time" value={hm(t.outAt)} minWidth={100} readOnly={readOnly}
+                        <EditCell type="time" value={hm(t.outAt)} minWidth={78} readOnly={readOnly}
                           onSave={v => saveTrip(t.id, { outTime: v })} />
                       </td>
                       <td>
                         {open && !readOnly ? (
                           <>
-                            <input type="time" className="edit-cell no-print" value={c.inTime} style={{ minWidth: 100 }}
+                            <input type="time" className="edit-cell no-print" value={c.inTime} style={{ minWidth: 78 }}
                               onChange={e => setC({ inTime: e.target.value })} onBlur={() => tryClose(t)} />
                             {!c.inTime && <div className="no-print" style={{ color: "#DC2626", fontWeight: 700, fontSize: 11, paddingLeft: 6 }}>out</div>}
                           </>
                         ) : open ? (
                           <span className="no-print" style={{ color: "#DC2626", fontWeight: 700 }}>out</span>
                         ) : (
-                          <EditCell type="time" value={hm(t.inAt)} minWidth={100} readOnly={readOnly}
+                          <EditCell type="time" value={hm(t.inAt)} minWidth={78} readOnly={readOnly}
                             onSave={v => saveTrip(t.id, { inTime: v })} />
                         )}
                       </td>
                       <td>
-                        <EditCell value={t.destination} minWidth={150} readOnly={readOnly} placeholder="—"
+                        <EditCell value={t.destination} minWidth={80} readOnly={readOnly} placeholder="—"
                           onSave={v => saveTrip(t.id, { destination: v })} />
                       </td>
                       <td>
-                        <EditCell value={t.purpose} minWidth={130} readOnly={readOnly} placeholder="—"
+                        <EditCell value={t.purpose} minWidth={80} readOnly={readOnly} placeholder="—"
                           onSave={v => saveTrip(t.id, { purpose: v })} />
                       </td>
                       <td>
                         {/* The driver comes from the gate; who rode along is editable. */}
                         <div style={{ fontWeight: 600, paddingLeft: readOnly ? 0 : 6 }}>{t.driver}</div>
-                        <EditCell value={ridingWith(t).join(", ")} minWidth={150} readOnly={readOnly}
+                        <EditCell value={ridingWith(t).join(", ")} minWidth={80} readOnly={readOnly}
                           placeholder="+ who else went"
                           print={ridingWith(t).length ? <div style={{ fontSize: 11.5 }}>with {ridingWith(t).join(", ")}</div> : null}
                           onSave={v => saveTrip(t.id, { officers: officersFrom(v) })} />
                       </td>
                       <td className="num">
-                        <EditCell type="number" value={String(t.meterOut)} minWidth={95} align="right" readOnly={readOnly}
+                        <EditCell type="number" value={String(t.meterOut)} minWidth={64} align="right" readOnly={readOnly}
                           onSave={v => saveTrip(t.id, { meterOut: v })} />
                       </td>
                       <td className="num">
                         {open && !readOnly ? (
                           <input type="number" className="edit-cell no-print" value={c.meterIn} placeholder="—"
-                            style={{ minWidth: 95, textAlign: "right" }}
+                            style={{ minWidth: 64, textAlign: "right" }}
                             onChange={e => setC({ meterIn: e.target.value })} onBlur={() => tryClose(t)} />
                         ) : (
-                          <EditCell type="number" value={t.meterIn === null ? "" : String(t.meterIn)} minWidth={95}
+                          <EditCell type="number" value={t.meterIn === null ? "" : String(t.meterIn)} minWidth={64}
                             align="right" readOnly={readOnly || open}
                             onSave={v => saveTrip(t.id, { meterIn: v })} />
                         )}
@@ -269,12 +294,15 @@ export default function LogBookClient({
                       {/* Signed in ink once the page is printed and filed. */}
                       <td />
                       <td>
-                        <EditCell value={t.remarks} minWidth={140} readOnly={readOnly} placeholder="—"
+                        <EditCell value={t.remarks} minWidth={80} readOnly={readOnly} placeholder="—"
                           onSave={v => saveTrip(t.id, { remarks: v })} />
                       </td>
                       {!readOnly && (
                         <td className="no-print">
-                          {canDelete && <button className="btn btn-sm btn-restricted" disabled={busy} onClick={() => remove(t)}>Delete</button>}
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            <button className="btn btn-sm" style={{ color: "#854F0B" }} disabled={busy} title="Take a wrong entry out" onClick={() => remove(t, true)}>Reverse</button>
+                            {canDelete && <button className="btn btn-sm btn-restricted" disabled={busy} onClick={() => remove(t)}>Delete</button>}
+                          </div>
                         </td>
                       )}
                     </tr>

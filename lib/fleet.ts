@@ -78,8 +78,13 @@ DO $$ BEGIN
   -- slow gate terminal are exactly how a double punch happens.
   CREATE UNIQUE INDEX IF NOT EXISTS fleet_trips_open_vehicle_key
     ON fleet_trips (vehicle_id) WHERE in_at IS NULL;
-  CREATE UNIQUE INDEX IF NOT EXISTS fleet_trips_open_driver_key
-    ON fleet_trips (driver_id) WHERE in_at IS NULL AND driver_id IS NOT NULL;
+  -- A trip written up afterwards (backdated) doesn't count as out now: a driver out on today's trip can
+  -- still have last week's written up in another vehicle (owner, 2026-11-17). Whether two trips of a
+  -- driver overlap in time is checked when each end is entered.
+  ALTER TABLE fleet_trips ADD COLUMN IF NOT EXISTS backdated boolean NOT NULL DEFAULT false;
+  DROP INDEX IF EXISTS fleet_trips_open_driver_key;
+  CREATE UNIQUE INDEX IF NOT EXISTS fleet_trips_open_driver_live_key
+    ON fleet_trips (driver_id) WHERE in_at IS NULL AND driver_id IS NOT NULL AND NOT backdated;
   CREATE INDEX IF NOT EXISTS fleet_trips_vehicle_date_idx
     ON fleet_trips (vehicle_id, date);
 
@@ -250,6 +255,27 @@ DO $$ BEGIN
     updated_at timestamptz NOT NULL DEFAULT now()
   );
   CREATE UNIQUE INDEX IF NOT EXISTS fleet_month_notes_key ON fleet_month_notes (vehicle_id, month);
+  -- A month's consumption typed in for a vehicle (a CEO's car has no card fills to add up);
+  -- when set it replaces what the card's fuel records add up to.
+  ALTER TABLE fleet_month_notes ADD COLUMN IF NOT EXISTS consumption double precision;
+
+  -- Oil change, per vehicle: every oil_interval_km, counted from the meter reading at the last change
+  -- (oil_last_km, set when "Oil changed" is pressed). All vehicles blinks yellow once the meter has
+  -- gone interval past that reading. (oil_change_km, a fixed due reading, is no longer used.)
+  ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS oil_change_km integer;
+  ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS oil_interval_km integer;
+  ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS oil_last_km integer;
+  ALTER TABLE vehicles ADD COLUMN IF NOT EXISTS oil_last_date date;
+  -- Every time "Oil changed" was pressed: the day, the meter reading, and who pressed it.
+  CREATE TABLE IF NOT EXISTS vehicle_oil_changes (
+    id serial PRIMARY KEY,
+    vehicle_id integer NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE,
+    date date NOT NULL,
+    meter_km integer NOT NULL,
+    created_by varchar(120),
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX IF NOT EXISTS vehicle_oil_changes_vehicle_idx ON vehicle_oil_changes (vehicle_id, date);
 
   ALTER TABLE vehicle_drivers ALTER COLUMN vehicle_id DROP NOT NULL;
   -- The (vehicle_id, employee_id) index can't hold these apart, since two NULL

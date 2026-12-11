@@ -11,9 +11,10 @@ type Tab = "out" | "report" | "device";
 
 // Station → Who's Out: who is outside, the report of every trip, and the
 // fingerprint device's mid-day trips waiting for review, one switch apart —
-// the same way PSO Cards and Vehicles hold their views.
-export default function OutTabs({ tab: initialTab, out, report }: {
-  tab: Tab; out: React.ReactNode; report: React.ReactNode;
+// the same way PSO Cards and Vehicles hold their views. Device trips go with
+// Who's Out: whoever may see that may see them.
+export default function OutTabs({ tab: initialTab, tabs: allowed = { out: true, report: true }, out, report }: {
+  tab: Tab; tabs?: { out: boolean; report: boolean }; out: React.ReactNode; report: React.ReactNode;
 }) {
   const params = useSearchParams();
   const canEdit = useCanEdit("station");
@@ -33,6 +34,7 @@ export default function OutTabs({ tab: initialTab, out, report }: {
   const [ticketsLoading, setTicketsLoading] = useState(true);
   const [reloads, setReloads] = useState(0);
   useEffect(() => {
+    if (!allowed.out) return;
     let cancelled = false;
     fetch("/api/station/device-trips", { cache: "no-store" })
       .then(async res => {
@@ -44,17 +46,16 @@ export default function OutTabs({ tab: initialTab, out, report }: {
       .catch(e => { if (!cancelled) setTicketsError(e instanceof Error ? e.message : "Couldn't load device trips"); })
       .finally(() => { if (!cancelled) setTicketsLoading(false); });
     return () => { cancelled = true; };
-  }, [reloads]);
+  }, [reloads, allowed.out]);
   const pending = tickets?.filter(t => t.status === "pending" && t.kind !== "still-out").length ?? "";
 
   return (
     <div className="fade-up">
       <div className="no-print page-head">
-        <h1>🚶 Who&apos;s Out</h1>
         <PageTabs<Tab> value={tab} onChange={showTab} tabs={[
-          { key: "out", label: "🚶 Who's Out" },
-          { key: "report", label: "📋 Report" },
-          { key: "device", label: "☝ Device trips", count: pending },
+          ...(allowed.out ? [{ key: "out" as Tab, label: "🚶 Who's Out" }] : []),
+          ...(allowed.report ? [{ key: "report" as Tab, label: "📋 Report" }] : []),
+          ...(allowed.out ? [{ key: "device" as Tab, label: "☝ Device trips", count: pending }] : []),
         ]} />
         <span className="spacer" />
         <Link href="/station" className="btn btn-xs">🏭 Terminal</Link>

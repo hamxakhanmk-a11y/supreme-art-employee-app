@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { employees } from "@/lib/schema";
-// no drizzle ops needed at top level — we run a single select
+import { getSession } from "@/lib/auth";
+import { roleCanAccess } from "@/lib/permissions";
+import { isViewOnly } from "@/lib/pageGuard";
+import { dashboardRange } from "@/lib/ownerDashboard";
+import OwnerDashboard from "./dashboard/OwnerDashboard";
 
 export const dynamic = "force-dynamic";
 
@@ -65,7 +69,20 @@ function severity(daysLeft: number): { label: string; color: string; bg: string;
   return { label: `${daysLeft}d left`, color: "#2d6a10", bg: "#eaf3de", border: "#cfe5b8" };
 }
 
-export default async function Dashboard() {
+// The Super Admin (and any role given Owner Dashboard) gets the owner dashboard (app/dashboard/OwnerDashboard.tsx); everyone else this one.
+export default async function Home({ searchParams }: { searchParams: Promise<{ efrom?: string; eto?: string; afrom?: string; ato?: string; erecv?: string; pfrom?: string; pto?: string }> }) {
+  const user = await getSession();
+  if (user && (user.role === "superadmin" || await roleCanAccess(user.role, "dashboard.owner"))) {
+    const sp = await searchParams;
+    const exp = dashboardRange({ from: sp.efrom, to: sp.eto }), att = dashboardRange({ from: sp.afrom, to: sp.ato });
+    const proc = dashboardRange({ from: sp.pfrom, to: sp.pto });
+    // The Procurement check is the Super Admin's alone, not for a role given the Owner Dashboard.
+    return <OwnerDashboard exp={exp} att={att} proc={proc} showCheck={user.role === "superadmin"} received={sp.erecv === "1"} today={exp.today} />;
+  }
+  return <Dashboard />;
+}
+
+async function Dashboard() {
   let allEmployees: Emp[] = [];
   try {
     allEmployees = await db.select().from(employees);
@@ -92,7 +109,7 @@ export default async function Dashboard() {
         <div style={{ flex: 1, minWidth: 0, position: "relative", zIndex: 2 }}>
           <div className="hero-greet">{greeting}, Hamza 👋</div>
           <div className="hero-cta">
-            <Link href="/employees/new" className="hero-btn hero-btn-light">＋ Add Employee</Link>
+            {!(await isViewOnly("employees.add")) && <Link href="/employees/new" className="hero-btn hero-btn-light">＋ Add Employee</Link>}
             <Link href="/employees" className="hero-btn hero-btn-dark">View Employees</Link>
           </div>
         </div>
@@ -105,7 +122,7 @@ export default async function Dashboard() {
       </div>
 
       {/* Stat cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))", gap: 14, marginBottom: 24 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 8, marginBottom: 12 }}>
         <StatCard label="Total Employees" value={total} sub="On current payroll" />
         <StatCard label="Active" value={active} sub="Currently employed" color="#15803D" />
         <StatCard label="Inactive" value={inactive} sub="On hold" color="var(--text2)" />
@@ -196,12 +213,11 @@ function AlertGroup({ title, rows }: { title: string; rows: Alert[] }) {
   );
 }
 
-function StatCard({ label, value, color, sub, warn }: { label: string; value: number; icon?: string; color?: string; bg?: string; sub?: string; warn?: boolean }) {
+function StatCard({ label, value, color, warn }: { label: string; value: number; icon?: string; color?: string; bg?: string; sub?: string; warn?: boolean }) {
   return (
-    <div className="stat">
+    <div className="stat stat-slim">
       <div className="stat-label">{label}</div>
       <div className={`stat-value ${warn ? "warn" : ""}`} style={color && !warn ? { color } : undefined}>{value}</div>
-      {sub && <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 6 }}>{sub}</div>}
     </div>
   );
 }

@@ -34,7 +34,8 @@ export interface PoItem {
   uom: string;
   rate: string;
   tax: string;              // percent, e.g. "18"
-  item?: string;            // legacy — old POs stored the name here
+  discount?: string;        // off the line's net value: Rs ("500") or a percent ("5%"); older POs have none
+  item?: string;           // legacy — old POs stored the name here
   specifications?: string;  // legacy
 }
 // A received-goods line. `remarks` is a per-line note (condition, shortfall
@@ -261,15 +262,38 @@ export function qtyDifference(invoiceQty: string | undefined, received: string |
 export const PO_DEFAULT_TAX = 18;
 
 // Derived money for one PO line: gross = qty × rate, tax value = gross × tax%,
-// net = gross + tax value. Tolerant of blanks (treated as 0).
-export function poLineMoney(it: { quantity?: string; rate?: string; tax?: string }) {
+// net = gross + tax value, then the line's discount comes off the net: total = net − discount.
+// Tolerant of blanks (treated as 0).
+export function poLineMoney(it: { quantity?: string; rate?: string; tax?: string; discount?: string }) {
   const qty = parseFloat(it.quantity ?? "") || 0;
   const rate = parseFloat(it.rate ?? "") || 0;
   const taxPct = parseFloat(it.tax ?? "") || 0;
   const gross = qty * rate;
   const taxValue = gross * taxPct / 100;
   const net = gross + taxValue;
-  return { qty, rate, taxPct, gross, taxValue, net };
+  const d = poDiscountInput(it.discount);
+  const discount = Math.min(net, d.pct != null ? net * d.pct / 100 : d.amount);
+  return { qty, rate, taxPct, gross, taxValue, net, discount, discountPct: d.pct, total: net - discount };
+}
+
+// A line's discount as typed: "500" is Rs 500 off, "5%" is 5% of the net value. Blank or junk is none.
+export function poDiscountInput(raw: string | null | undefined): { amount: number; pct: number | null } {
+  const s = String(raw ?? "").replace(/,/g, "").trim();
+  if (s.endsWith("%")) {
+    const p = parseFloat(s);
+    return { amount: 0, pct: p > 0 ? Math.min(100, p) : null };
+  }
+  const n = parseFloat(s);
+  return { amount: n > 0 ? n : 0, pct: null };
+}
+
+// The part of a line's net value its discount takes off (0…1), so a part-received line gets the same
+// share: a percent is that percent; Rs off is spread over the ordered quantity.
+export function poLineDiscountShare(it: { quantity?: string; rate?: string; tax?: string; discount?: string }): number {
+  const d = poDiscountInput(it.discount);
+  if (d.pct != null) return d.pct / 100;
+  const m = poLineMoney(it);
+  return m.net > 0 ? m.discount / m.net : 0;
 }
 
 // Money formatter for the printed PO — thousands separators, 2 decimals, blank
@@ -284,9 +308,22 @@ export function fmtMoney(n: number, blankZero = true): string {
 // this amount per supplier, per financial year.
 export const UNREGISTERED_YEAR_LIMIT = 75000;
 
-// A PO's grand total = sum of line net values, less any discount.
+// The lines added up after their own discounts — what a whole-PO discount comes off.
+export function poLinesTotal(items: PoItem[]): number {
+  return items.reduce((s, it) => s + poLineMoney(it).total, 0);
+}
+
+// The whole-PO discount in Rs, as typed under the lines: "5000" is Rs 5,000 off, "5%" is 5% of the
+// lines' total after their own discounts. Never more than that total.
+export function poWholeDiscount(items: PoItem[], raw: string | null | undefined): number {
+  const total = poLinesTotal(items);
+  const d = poDiscountInput(raw);
+  return Math.min(total, d.pct != null ? total * d.pct / 100 : d.amount);
+}
+
+// A PO's grand total = sum of line net values less each line's discount, less any whole-PO discount.
 export function poGrandTotal(items: PoItem[], discount: number | null | undefined = 0): number {
-  const net = items.reduce((s, it) => s + poLineMoney(it).net, 0);
+  const net = items.reduce((s, it) => s + poLineMoney(it).total, 0);
   return Math.max(0, net - (Number(discount) || 0));
 }
 
@@ -351,6 +388,14 @@ export function qtyToNum(s: string | number | null | undefined): number | null {
   return isNaN(n) ? null : n;
 }
 
+// A PO line's unit: its UOM, or a unit typed into the quantity instead ("500 Pcs", "2 Nos.").
+export function lineUnit(it: { uom?: string | null; quantity?: string | number | null }): string {
+  const u = String(it.uom ?? "").trim();
+  if (u) return u;
+  const m = String(it.quantity ?? "").trim().match(/^[\d.,\s]+([A-Za-z][A-Za-z .]{0,19})$/);
+  return m ? m[1].trim().replace(/\.$/, "") : "";
+}
+
 const normDesc = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
@@ -411,7 +456,7 @@ export function poStatusFrom(receipts: PoLineReceipt[]): "open" | "partial" | "r
 export async function recomputePoStatus(poId: number | null | undefined) {
   if (!poId) return;
   const [po] = await db.select().from(purchaseOrders).where(eq(purchaseOrders.id, poId));
-  if (!po || po.status === "closed") return;
+  if (!po || po.status === "closed" || po.status === "cancelled") return;
   const gs = await db.select({ items: grns.items }).from(grns).where(eq(grns.poId, poId));
   const poItems = parseItems<PoItem>(po.items);
   const grnItems = gs.flatMap(g => parseItems<GrnItem>(g.items));
@@ -480,6 +525,26 @@ export function docNoLabel(no: number | null | undefined, registered: boolean | 
   if (no == null) return "";
   return `${no}${registered === false ? "u" : ""}`;
 }
+
+// The POs made against each demand, keyed by demand id. A PO made from the demand picker carries the
+// demand's id; one with the demand number typed by hand (no id) matches on the number.
+export function posByDemand<P extends { demandId: number | null; demandNo: number | null }>(
+  demandList: { id: number; demandNo: number }[], poList: P[],
+): Map<number, P[]> {
+  const byNo = new Map(demandList.map(d => [d.demandNo, d.id]));
+  const out = new Map<number, P[]>();
+  for (const p of poList) {
+    const id = p.demandId ?? (p.demandNo != null ? byNo.get(p.demandNo) : undefined);
+    if (id == null) continue;
+    const list = out.get(id) ?? [];
+    list.push(p);
+    out.set(id, list);
+  }
+  return out;
+}
+
+// A GRR is finalised once the supplier's invoice number is in; until then its invoice is pending.
+export const grrInvoicePending = (g: { invNo: string | null }) => !(g.invNo && g.invNo.trim());
 
 // Each form prints one page per copy, named at the foot of the page.
 export const FORM_COPIES: Record<Stage, string[]> = {
@@ -620,6 +685,7 @@ DO $$ BEGIN
   );
   CREATE UNIQUE INDEX IF NOT EXISTS supplier_product_rates_key
     ON supplier_product_rates (product, supplier);
+  ALTER TABLE supplier_product_rates ADD COLUMN IF NOT EXISTS uom varchar(30);
   -- Settings for the procurement screens, one row per key. grr_checklist: the
   -- inspection points on a GRR (general ones and per category), set under GRR → Settings.
   CREATE TABLE IF NOT EXISTS procurement_settings (
@@ -633,6 +699,7 @@ DO $$ BEGIN
   ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS specification text;
   ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS terms text;
   ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS discount double precision DEFAULT 0;
+  ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS discount_text varchar(20);
   ALTER TABLE grns ADD COLUMN IF NOT EXISTS gate_pass_no varchar(60);
   ALTER TABLE grns ADD COLUMN IF NOT EXISTS inv_no varchar(60);
   ALTER TABLE grns ADD COLUMN IF NOT EXISTS dc_no varchar(60);
@@ -644,6 +711,9 @@ DO $$ BEGIN
   ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS ntn varchar(40);
   ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS strn varchar(40);
   ALTER TABLE grns ADD COLUMN IF NOT EXISTS registered boolean;
+  ALTER TABLE grns ADD COLUMN IF NOT EXISTS invoice_reminded_at timestamp;
+  ALTER TABLE grns ADD COLUMN IF NOT EXISTS invoice_reminded_by varchar(120);
+  ALTER TABLE grns ADD COLUMN IF NOT EXISTS invoice_contact_phone varchar(30);
   ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_brand varchar(160);
   ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_concerned_person varchar(160);
   ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS brand varchar(160);
@@ -652,11 +722,40 @@ DO $$ BEGIN
   ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS rate_uom varchar(20);
   ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS rate_tax_pct double precision;
 
+  -- The goods physically received (PO tab → Mark received), apart from the GRR.
+  ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS received_at date;
+  ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS received_by varchar(120);
+  ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS received_marked_at timestamp;
+
+  -- A demand cancelled on the Demand tab (status 'cancelled'): when, by whom, why.
+  ALTER TABLE demands ADD COLUMN IF NOT EXISTS cancelled_at date;
+  ALTER TABLE demands ADD COLUMN IF NOT EXISTS cancelled_by varchar(120);
+  ALTER TABLE demands ADD COLUMN IF NOT EXISTS cancel_reason text;
+  -- A PO cancelled on the PO tab (status 'cancelled'): when, by whom, why.
+  ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancelled_at date;
+  ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancelled_by varchar(120);
+  ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS cancel_reason text;
+
   -- One-time data migrations, keyed so each runs exactly once.
   CREATE TABLE IF NOT EXISTS procurement_migrations (
     key text PRIMARY KEY,
     applied_at timestamp NOT NULL DEFAULT now()
   );
+
+  -- The Archive (Procurement → Archive): a deleted demand, PO or GRR is moved here whole (the row as JSON,
+  -- and a PO's GRRs deleted with it), so it can be restored; only the Super Admin deletes it for good.
+  -- The 'archive_v1' migration row marks when it went live: deletions before then were not kept.
+  CREATE TABLE IF NOT EXISTS procurement_archive (
+    id serial PRIMARY KEY,
+    kind varchar(10) NOT NULL,
+    doc_id integer NOT NULL,
+    data jsonb NOT NULL,
+    children jsonb NOT NULL DEFAULT '[]',
+    deleted_at timestamp NOT NULL DEFAULT now(),
+    deleted_by varchar(120) NOT NULL,
+    deleted_by_user_id integer
+  );
+  INSERT INTO procurement_migrations(key) VALUES ('archive_v1') ON CONFLICT (key) DO NOTHING;
 
   -- Each GRR inherits its PO's tax status (standalone GRRs stay unmarked).
   UPDATE grns g SET registered = p.registered
@@ -697,6 +796,15 @@ DO $$ BEGIN
     UPDATE purchase_orders SET registered = true WHERE registered IS NULL;
     UPDATE grns SET registered = true WHERE registered IS NULL;
     INSERT INTO procurement_migrations(key) VALUES ('restore_registered_flag_v1');
+  END IF;
+
+  -- Mark received arrived after POs already had GRRs: those count as received on their first GRR's date,
+  -- so they stay on the new-GRR list for what is still to come.
+  IF NOT EXISTS (SELECT 1 FROM procurement_migrations WHERE key = 'po_received_from_grr_v1') THEN
+    UPDATE purchase_orders p SET received_at = g.first_date, received_by = 'GRR', received_marked_at = now()
+      FROM (SELECT po_id, MIN(date) AS first_date FROM grns WHERE po_id IS NOT NULL GROUP BY po_id) g
+      WHERE g.po_id = p.id AND p.received_at IS NULL;
+    INSERT INTO procurement_migrations(key) VALUES ('po_received_from_grr_v1');
   END IF;
 END $$;`);
   ensured = true;
